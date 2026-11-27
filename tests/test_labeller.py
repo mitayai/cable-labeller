@@ -1,0 +1,126 @@
+# SPDX-License-Identifier: GPL-3.0-only
+import contextlib
+import io
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from cable_labeller import cli, decode, render, site, store, tester  # noqa: E402
+
+PAIRS = ",0000,00000000" * 5
+# Records captured from the tester on 2026-11-27.
+USB2 = ("00019801,0073,1C0005AC,00000A26,17810100,A1084050,00000000" + ",0000,00000000" + PAIRS)
+USB4 = ("0001E7FF,0043,1C602BD3,00002B0F,00000000,000A2E44,00000000"
+        ",0000,00000000,FF01,00030001" + ",0000,00000000" * 4)
+DUAL = ("0001E7BF,0094,18002BD3,00000000,00000000,00084042,00000000" + ",0000,00000000" + PAIRS)
+EMPTY = "00000000,0000,00000000,00000000,00000000,00000000,00000000" + ",0000,00000000" + PAIRS
+FIXTURE = Path(__file__).parent / "usb4-and-dual.jsonl"
+render.BASE_URL = "https://example.com/c"  # independent of any local setting
+
+
+class DecodeTests(unittest.TestCase):
+    def check(self, record, speed, watts, length, vendor):
+        cable = decode.decode(record)
+        self.assertEqual((cable["speed"], cable["watts"], cable["length"], cable["vendor_id"]),
+                         (speed, watts, length, vendor))
+
+    def test_captured_cables(self):
+        self.check(USB2, "USB 2.0", 100, "~2 m", "05AC")
+        self.check(USB4, "USB 80G", 240, "~1 m", "2BD3")
+        self.check(DUAL, "USB 20G", 100, "~2 m", "2BD3")
+        self.assertTrue(decode.decode(USB4)["displayport"])
+        self.assertFalse(decode.decode(DUAL)["displayport"])
+
+    def test_empty_means_no_cable(self):
+        self.assertIsNone(decode.decode(EMPTY))
+
+    def test_cable_without_chip(self):
+        record = "00019801,0073" + ",00000000" * 5
+        cable = decode.decode(record)
+        self.assertEqual(decode.title(cable), "No e-marker")
+
+    def test_truncated_record_is_rejected(self):
+        with self.assertRaises(ValueError):
+            decode.decode("00019801,0073")
+
+
+class SettlerTests(unittest.TestCase):
+    def test_reports_once_per_insertion_despite_jitter(self):
+        settler = tester.Settler()
+        jitter = USB2.replace(",0073,", ",0072,")
+        seen = [settler.feed(r) for r in (USB2, jitter, USB2, USB2, EMPTY, DUAL, DUAL, DUAL)]
+        self.assertEqual([i for i, cable in enumerate(seen) if cable], [2, 7])
+
+    def test_replay_of_real_capture(self):
+        titles = [decode.title(cable) for cable in tester.replay(FIXTURE)]
+        self.assertEqual(titles, ["USB 80G · 240W", "USB 20G · 100W"])
+
+
+class RenderTests(unittest.TestCase):
+    def scan(self, image):
+        with tempfile.NamedTemporaryFile(suffix=".png") as handle:
+            render.preview(image).save(handle.name)
+            result = subprocess.run(["zbarimg", "-q", "--raw", handle.name],
+                                    capture_output=True, text=True, check=False)
+        return result.stdout.split()
+
+    def test_fits_tape_and_scans(self):
+        for number in (1, 42, 999, 100000):
+            image = render.label(number, "USB 40G · 240W", f"#{number} · 2026-11-27")
+            self.assertEqual(image.height, render.PRINT_HEIGHT)
+            self.assertEqual(self.scan(image), [render.qr_text(number)])
+
+    def test_both_address_cases_fit(self):
+        self.assertEqual(render.url_for(1), "https://example.com/c/1")
+        self.assertEqual(render.qr_image(render.url_for(9999)).size, (75, 75))
+        self.assertEqual(render.qr_image(render.qr_text(999, caps=True)).size, (63, 63))
+        title = "USB 20G · 100W"
+        self.assertEqual(self.scan(render.label(1, title, "#1")), ["HTTPS://EXAMPLE.COM/C/1"])
+        self.assertEqual(self.scan(render.label(1, title, "#1", caps=False)),
+                         ["https://example.com/c/1"])
+
+    def test_flag_has_two_codes(self):
+        image = render.label(7, "USB 20G · 100W", "#7 · 2026-11-27", "flag")
+        self.assertEqual(self.scan(image), [render.qr_text(7)] * len(self.scan(image)))
+        self.assertTrue(self.scan(image))
+
+
+class CommandTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        original = store.DATA
+        store.DATA = Path(self.folder.name)
+        self.addCleanup(setattr, store, "DATA", original)
+
+    def run_cli(self, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            return cli.main(list(args)), out.getvalue()
+
+    def test_watch_render_site(self):
+        code, _ = self.run_cli("watch", "--from", str(FIXTURE))
+        self.assertEqual(code, 0)
+        self.assertEqual(sorted(store.load()), ["1", "2"])
+        code, _ = self.run_cli("render", "1", "--speed", "40G", "--style", "flag")
+        self.assertEqual(code, 0)
+        self.assertEqual(store.get(1)["title"], "USB 40G · 240W")
+        self.assertTrue((store.DATA / "previews" / "1-flag.png").exists())
+        pages = site.build(store.load(), store.DATA / "site")
+        self.assertEqual([p.relative_to(store.DATA / "site").as_posix() for p in pages[:2]],
+                         ["c/1/index.html", "C/1/index.html"])
+
+    def test_unknown_number(self):
+        code, out = self.run_cli("render", "9")
+        self.assertEqual(code, 1)
+        self.assertIn("no cable #9", out)
+
+
+if __name__ == "__main__":
+    os.chdir(Path(__file__).parent)
+    unittest.main()
