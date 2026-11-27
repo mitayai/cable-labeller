@@ -3,7 +3,14 @@
 Plug a USB-C cable into a cable tester, and get a numbered tape label saying what
 the cable can do, with a QR code linking to a page of details.
 
-![Example label preview](docs/label-preview.png)
+[![Example label preview](docs/label-preview.png)](c/1/README.md)
+
+Scan the code, or click the picture, to see the [example cable page](c/1/README.md).
+Its address is long, so this example uses a denser code than a short domain would.
+It was made in lower case because GitHub paths are case-sensitive:
+
+    CABLE_LABELLER_URL=https://github.com/mitayai/cable-labeller/tree/main/c \
+        ./cable-label render 1 --no-caps
 
 **Status:** reading the tester and drawing label previews work. Printing is not
 implemented or tested yet.
