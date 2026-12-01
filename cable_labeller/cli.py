@@ -5,7 +5,7 @@ import datetime
 import subprocess
 import sys
 
-from . import decode, render, site, store, tester
+from . import decode, printer, render, site, store, tester
 
 SPEEDS = ["2.0", "5G", "10G", "20G", "40G", "80G"]
 
@@ -100,6 +100,37 @@ def cmd_render(args):
     return 0
 
 
+def cmd_print(args):
+    from PIL import Image
+    if args.image:
+        image = Image.open(args.image).convert("1")
+    elif args.number is not None:
+        record = store.get(args.number)
+        image = render.label(args.number, record["title"], subtitle(args.number, record), args.style, args.caps)
+    else:
+        raise ValueError("give a cable number or --image FILE")
+    if args.bluetooth:
+        address, _, channel = args.bluetooth.partition("/")
+        link = printer.BluetoothLink(address, int(channel or 2))
+    else:
+        path = printer.usb_device()
+        if not path:
+            raise printer.PrinterError("printer not found on USB (is it powered and plugged in?)")
+        link = printer.UsbLink(path)
+    try:
+        if args.dry_run:
+            state = printer.status(link)
+            print(f"printer ready={not state['errors']} errors={state['errors'] or 'none'} "
+                  f"tape={state['tape_mm']} mm; image {image.width} x {image.height} px "
+                  f"({render.millimetres(image.width):.0f} mm long); nothing sent")
+            return 0
+        state = printer.print_image(link, image, args.copies)
+        print(f"printed {args.copies} copy(ies) on {state['tape_mm']} mm tape")
+    finally:
+        link.close()
+    return 0
+
+
 def cmd_list(_args):
     for number, record in sorted(store.load().items(), key=lambda item: int(item[0])):
         print(f"#{number:<4} {record['tested']}  {record['title']:<22} {describe(record['cable'])}")
@@ -137,12 +168,19 @@ def main(argv=None):
     again = commands.add_parser("render", parents=[look], help="redraw a saved cable's label")
     again.add_argument("number", type=int)
     again.set_defaults(run=cmd_render)
+    send = commands.add_parser("print", parents=[look], help="print a saved cable's label")
+    send.add_argument("number", type=int, nargs="?")
+    send.add_argument("--image", help="print a 76 px tall PNG instead")
+    send.add_argument("--copies", type=int, default=1)
+    send.add_argument("--dry-run", action="store_true", help="check the printer, send nothing")
+    send.add_argument("--bluetooth", metavar="ADDRESS[/CHANNEL]", help="use Bluetooth instead of USB")
+    send.set_defaults(run=cmd_print)
     commands.add_parser("list", help="list saved cables").set_defaults(run=cmd_list)
     commands.add_parser("site", help="build the QR target pages").set_defaults(run=cmd_site)
 
     args = parser.parse_args(argv)
     try:
         return args.run(args)
-    except (tester.TesterError, KeyError, ValueError, OSError) as err:
+    except (tester.TesterError, printer.PrinterError, KeyError, ValueError, OSError) as err:
         print(f"cable-label: {err.args[0] if isinstance(err, KeyError) else err}", file=sys.stderr)
         return 1

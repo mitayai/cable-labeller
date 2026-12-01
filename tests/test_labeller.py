@@ -10,7 +10,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from cable_labeller import cli, decode, render, site, store, tester  # noqa: E402
+from PIL import Image  # noqa: E402
+
+from cable_labeller import cli, decode, printer, render, site, store, tester  # noqa: E402
 
 PAIRS = ",0000,00000000" * 5
 # Records captured from the tester on 2026-11-27.
@@ -88,6 +90,42 @@ class RenderTests(unittest.TestCase):
         image = render.label(7, "USB 20G · 100W", "#7 · 2026-11-27", "flag")
         self.assertEqual(self.scan(image), [render.qr_text(7)] * len(self.scan(image)))
         self.assertTrue(self.scan(image))
+
+
+class PrinterTests(unittest.TestCase):
+    def test_pixel_positions(self):
+        image = Image.new("1", (3, 76), 1)
+        image.putpixel((0, 75), 0)  # bottom row of the first column: pin 26
+        image.putpixel((2, 0), 0)   # top row of the last column: pin 101
+        lines = printer.encode_lines(image, 76)
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(all(len(line) == 19 and line[:3] == b"\x47\x10\x00" for line in lines))
+        first, last = lines[0][3:], lines[2][3:]
+        self.assertEqual(first, bytes(12) + b"\x04" + bytes(3))   # byte 15 - 3, bit 2
+        self.assertEqual(last, bytes(3) + b"\x20" + bytes(12))    # byte 15 - 12, bit 5
+        self.assertEqual(lines[1][3:], bytes(16))
+
+    def test_job_bytes(self):
+        steps = dict(printer.job(Image.new("1", (300, 76), 1), 12, 76))
+        self.assertEqual(steps["print info"], bytes.fromhex("1b697a00000c002c01000002"))
+        self.assertEqual(steps["raster mode"], bytes.fromhex("1b696101"))
+        self.assertEqual(steps["margin, no compression"], bytes.fromhex("1b6964010 04d00".replace(" ", "")))
+        self.assertEqual(len(steps["raster data"]), 300 * 19)
+        self.assertEqual(steps["print and feed"], b"\x1a")
+
+    def test_oversize_image_is_refused(self):
+        with self.assertRaises(printer.PrinterError):
+            printer.encode_lines(Image.new("1", (10, 77), 1), 76)
+
+    def test_status_parsing(self):
+        raw = bytes.fromhex("802042307c300000001000000000000000000200000000000000000000000000")
+        self.assertEqual(printer.parse_status(raw)["errors"], ["cover open"])
+        ready = bytearray(raw)
+        ready[9], ready[10], ready[11], ready[18] = 0, 12, 0x14, 0
+        state = printer.parse_status(bytes(ready))
+        self.assertEqual((state["errors"], state["tape_mm"]), ([], 12))
+        with self.assertRaises(printer.PrinterError):
+            printer.parse_status(b"junk")
 
 
 class CommandTests(unittest.TestCase):

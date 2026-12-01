@@ -57,8 +57,27 @@ objects. Bits used from cable VDO 1: speed 2..0, current 6..5, maximum voltage
 - An upper-case address fits a version 1 QR code at 3 px per module (63 px).
 - A fold-over flag is about 132 mm of tape; a single strip is about half that.
 - The upstream `ptouch-print` project lists the PT-D610BT (USB `04f9:20e1`,
-  128 px head). Not installed or tried yet:
+  128 px head) but speaks USB only, and is not packaged for Ubuntu:
   <https://git.familie-radermacher.ch/linux/ptouch-print.git>
+  This project sends the same bytes itself, through the kernel's `usblp` device.
+
+## Printer protocol (as used here)
+
+The printer enumerates as a USB printer-class device (`/dev/usb/lpN`) and as a
+Bluetooth serial port (RFCOMM channel 2, not 1). Sequence for one label:
+
+1. 100 zero bytes, `1B 40` (initialise), `1B 69 53` (status request); read 32 bytes.
+   Byte 8-9 are error flags (byte 9 bit 4 = cover open, byte 8 bit 0 = no tape),
+   byte 10 the tape width in mm, byte 11 the tape type (`0x14` flexible ID).
+2. `1B 69 61 01` (raster mode); the printer answers with a status, ignored.
+3. `1B 69 7A 00 00 <width mm> 00 <columns, 4 bytes little-endian> 02` (print info).
+4. `1B 69 64 01 00 4D 00` (one-dot margin, no compression).
+5. One `47 10 00` plus 16 bytes per image column, left to right. Pin `p` is bit
+   `p & 7` of byte `15 - (p >> 3)`; the image's bottom row is the lowest pin and
+   the image is centred on the 128-pin head.
+6. `1A` (print and feed). A status with type 1 follows when printing finishes.
+
+With no tape or an open cover the printer reports `cover open` and tape width 0.
 
 ## Storage ideas
 

@@ -1,0 +1,2 @@
+# PT-D610BT label printer: let the logged-in user print to it (usblp node).
+SUBSYSTEM=="usbmisc", KERNEL=="lp[0-9]*", ATTRS{idVendor}=="04f9", ATTRS{idProduct}=="20e1", TAG+="uaccess"

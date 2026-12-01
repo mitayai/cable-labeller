@@ -12,8 +12,8 @@ It was made in lower case because GitHub paths are case-sensitive:
     CABLE_LABELLER_URL=https://github.com/mitayai/cable-labeller/tree/main/c \
         ./cable-label render 1 --no-caps
 
-**Status:** reading the tester and drawing label previews work. Printing is not
-implemented or tested yet.
+**Status:** reading the tester, drawing labels and printing them over USB work.
+Bluetooth printing is written but untested.
 
 ## Hardware
 
@@ -44,6 +44,8 @@ then:
     ./cable-label list
     ./cable-label render 3 --speed 40G --style flag --open
     ./cable-label read --id 3       # re-test cable 3, keeping its number
+    ./cable-label print 3 --style flag   # print cable 3's label (USB)
+    ./cable-label print --image label.png --dry-run   # check the printer only
     ./cable-label site              # build the pages the QR codes point at
 
 Use `--style flag` on cables: it prints both halves of a fold-over flag, so the
@@ -51,6 +53,19 @@ code stays flat enough to scan.
 
 Records, previews and pages go in `data/` (not committed). `*-print.png` is the
 exact 76 px image to print; the other PNG is an enlarged preview on tape.
+
+## Printing
+
+Plug the printer into USB with the 12 mm tape loaded and the cover closed. It
+shows up as `/dev/usb/lpN`, which normal users cannot open. Copying
+`udev/70-pt-d610bt.rules` to `/etc/udev/rules.d/` and reloading udev
+(`sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=usbmisc`)
+gives your logged-in account access.
+
+`print` reads the printer's status first and refuses to print if it reports an
+error such as an open cover or no tape. `--bluetooth ADDRESS/CHANNEL` sends the
+same bytes over a paired Bluetooth serial link (untested; find the channel with
+`sdptool search --bdaddr ADDRESS SP`).
 
 ## QR address
 
@@ -78,7 +93,8 @@ leaves a thinner blank border than the QR standard asks for.
 - The status and resistance values are stored raw and not interpreted.
 - A-to-C testing with the USB-A adapter has not been tried.
 - Identical cables report identical data, so each `read` makes a new number.
-- Labels have been scanned from screen previews, not from printed tape.
+- One printed label has been checked by eye and by phone; only 12 mm tape and one
+  printer have been tried.
 
 ## Test
 
