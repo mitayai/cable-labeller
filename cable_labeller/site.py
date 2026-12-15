@@ -12,18 +12,50 @@ PAGE = """<!doctype html>
 <meta name="robots" content="noindex">
 <title>Cable #{number}</title>
 <style>
-body {{ font: 1.05rem/1.5 system-ui, sans-serif; max-width: 32rem; margin: 2rem auto; padding: 0 1rem; }}
-th {{ text-align: left; padding-right: 1.5rem; vertical-align: top; }}
+body {{ font: 1.05rem/1.5 system-ui, sans-serif; max-width: 32rem; margin: 1.5rem auto; padding: 0 1rem; }}
+details {{ border-bottom: 1px solid #8884; }}
+summary {{ display: flex; justify-content: space-between; gap: 1rem; padding: .8rem 0; cursor: pointer; list-style: none; }}
+summary::-webkit-details-marker {{ display: none; }}
+summary span:first-child {{ font-weight: 600; }}
+summary span:first-child::after {{ content: " \\24D8"; font-weight: 400; opacity: .6; }}
+summary span:last-child {{ text-align: right; }}
+details p {{ margin: 0 0 .9rem; font-size: .95rem; opacity: .85; }}
 @media (prefers-color-scheme: dark) {{ body {{ background: #111; color: #eee; }} }}
 </style>
 <h1>Cable #{number}</h1>
 <p><strong>{title}</strong></p>
-<table>
+<p><small>Tap a line to see what it means.</small></p>
 {rows}
-</table>
 <p><small>Values are what the cable's chip reports to a tester, not measured performance.</small></p>
 </html>
 """
+
+HELP = {
+    "Tested": "The date this cable was read with the tester.",
+    "Speed (chip)": "The fastest data speed the cable's chip says it supports, in gigabits per second. "
+                    "Higher is faster for drives, docks and video. This is what the chip claims, not a speed test.",
+    "Power": "The most power the cable is rated to carry: volts times amps. A cable rated lower than "
+             "your charger or device will limit charging. 100 W is enough for most laptops.",
+    "Length class": "A rough length worked out from the signal delay the chip reports. "
+                    "It's an estimate, not a measurement.",
+    "Type": "Passive means plain wire with nothing in the plugs boosting the signal. "
+            "Active cables have electronics in the plugs and are used for longer or faster runs.",
+    "Type (active)": "Active means the plugs contain electronics that boost or retime the signal. "
+                     "These are used for longer or faster runs than plain wire allows.",
+    "E-marker chip": "A small chip in the plug that tells devices what the cable can do. "
+                     "Cables rated above 3 A (60 W), or faster than USB 2.0, need one.",
+    "Far-end connector": "The kind of plug at the other end of the cable. USB-C is the small oval connector.",
+    "Extended power (240 W)": "USB's newer extended power mode lets a cable carry up to 240 W. "
+                              "No means this cable tops out below that.",
+    "DisplayPort listed": "Whether the chip lists DisplayPort, a way to send video over USB-C. "
+                          "No doesn't prove it can't carry video, only that it doesn't advertise it.",
+    "Other modes listed": "Special modes the chip lists, such as DisplayPort or Thunderbolt. "
+                          "None means ordinary data and charging.",
+    "Vendor ID": "A four-character code registered to the cable's maker. "
+                 "It's shown as reported and isn't looked up here.",
+    "Chip": "This cable has no e-marker chip, so there are no ratings to report. "
+            "Short or low-power cables often don't have one.",
+}
 
 
 def rows(record):
@@ -47,7 +79,11 @@ def rows(record):
         ]
     else:
         items.append(("Chip", "none reported"))
-    return "\n".join(f"<tr><th>{escape(k)}</th><td>{escape(str(v))}</td></tr>" for k, v in items)
+    def item(label, value):
+        key = "Type (active)" if label == "Type" and value == "active" else label
+        return (f"<details><summary><span>{escape(label)}</span><span>{escape(str(value))}</span></summary>"
+                f"<p>{escape(HELP.get(key, ''))}</p></details>")
+    return "\n".join(item(k, v) for k, v in items)
 
 
 def build(cables, out):
