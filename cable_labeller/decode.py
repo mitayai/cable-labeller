@@ -13,6 +13,8 @@ of one tester (firmware X10_1026) and is not a published protocol.
 SPEEDS = {0: "USB 2.0", 1: "USB 5G", 2: "USB 20G", 3: "USB 40G", 4: "USB 80G"}
 LENGTHS = {1: "~1 m", 2: "~2 m", 3: "~3 m", 4: "~4 m", 5: "~5 m", 6: "~6 m", 7: "~7 m"}
 DISPLAYPORT_SVID = 0xFF01
+# Connector at the far end, from cable VDO 1 bits 19:18.
+PLUGS = {0: "USB-A", 1: "USB-B", 2: "USB-C", 3: "captive (fixed cable)"}
 
 
 def bits(value, high, low):
@@ -43,6 +45,9 @@ def decode(record):
         "length": None,
         "displayport": DISPLAYPORT_SVID in svids,
         "active": False,
+        "plug": None,
+        "epr": False,
+        "svids": [f"{svid:04X}" for svid in svids],
     }
     if not id_header:
         return cable
@@ -54,6 +59,8 @@ def decode(record):
     current = {1: 3, 2: 5}.get(bits(vdo1, 6, 5))
     volts = (20, 30, 40, 50)[bits(vdo1, 10, 9)]
     cable["speed"] = SPEEDS.get(bits(vdo1, 2, 0))
+    cable["plug"] = PLUGS.get(bits(vdo1, 19, 18))
+    cable["epr"] = bool(bits(vdo1, 17, 17))  # EPR (up to 240 W) capable, USB PD 3.1
     cable["volts"] = volts
     cable["amps"] = current
     if current:

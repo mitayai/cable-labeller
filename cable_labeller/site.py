@@ -3,7 +3,7 @@
 from html import escape
 from urllib.parse import urlsplit
 
-from . import render
+from . import decode, render
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -27,7 +27,8 @@ th {{ text-align: left; padding-right: 1.5rem; vertical-align: top; }}
 
 
 def rows(record):
-    cable = record["cable"]
+    cable = {**record["cable"], **{k: v for k, v in (decode.decode(record["cable"]["raw"]) or {}).items()
+                                   if k in ("plug", "epr", "svids")}}
     yes_no = lambda flag: "yes" if flag else "no"
     items = [("Tested", record["tested"])]
     if cable["emarker"]:
@@ -37,7 +38,11 @@ def rows(record):
                       if cable["watts"] else "unknown"),
             ("Length class", cable["length"] or "unknown"),
             ("Type", "active" if cable["active"] else "passive"),
+            ("E-marker chip", "yes"),
+            ("Far-end connector", cable["plug"] or "unknown"),
+            ("Extended power (240 W)", yes_no(cable["epr"])),
             ("DisplayPort listed", yes_no(cable["displayport"])),
+            ("Other modes listed", ", ".join(cable["svids"]) if cable["svids"] else "none"),
             ("Vendor ID", cable["vendor_id"]),
         ]
     else:
