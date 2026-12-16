@@ -58,6 +58,38 @@ HELP = {
 }
 
 
+INDEX = """<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Cable inventory</title>
+<style>
+body {{ font: 1.05rem/1.5 system-ui, sans-serif; max-width: 32rem; margin: 1.5rem auto; padding: 0 1rem; }}
+ul {{ list-style: none; padding: 0; margin: 0; }}
+li {{ border-bottom: 1px solid #8884; }}
+a {{ display: flex; justify-content: space-between; gap: 1rem; padding: .8rem 0; color: inherit; text-decoration: none; }}
+a span:last-child {{ opacity: .7; white-space: nowrap; }}
+@media (prefers-color-scheme: dark) {{ body {{ background: #111; color: #eee; }} }}
+</style>
+<h1>Cable inventory</h1>
+<p><small>{count} cable(s) tested. Values are what each cable's chip reports to a tester, not measured performance.</small></p>
+<ul>
+{items}
+</ul>
+</html>
+"""
+
+
+def index(cables, prefix):
+    """The home page: one link per cable, newest number last."""
+    items = "\n".join(
+        f'<li><a href="{escape(prefix)}/{escape(number)}/"><span>#{escape(number)} · {escape(record["title"])}</span>'
+        f'<span>{escape(record["tested"])}</span></a></li>'
+        for number, record in sorted(cables.items(), key=lambda item: int(item[0])))
+    return INDEX.format(count=len(cables), items=items)
+
+
 def rows(record):
     cable = {**record["cable"], **{k: v for k, v in (decode.decode(record["cable"]["raw"]) or {}).items()
                                    if k in ("plug", "epr", "svids")}}
@@ -101,4 +133,7 @@ def build(cables, out):
             page = directory / "index.html"
             page.write_text(html)
             written.append(page)
+    home = out / "index.html"
+    home.write_text(index(cables, "/" + prefix if prefix else ""))
+    written.append(home)
     return written
