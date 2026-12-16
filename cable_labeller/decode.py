@@ -17,6 +17,29 @@ DISPLAYPORT_SVID = 0xFF01
 PLUGS = {0: "USB-A", 1: "USB-B", 2: "USB-C", 3: "captive (fixed cable)"}
 
 
+# A cable with no e-marker chip reports nothing about itself, but the status word
+# still shows which internal wires the tester found connected (one bit each, 19 bits).
+# Calibrated on four captures: full-featured cables light 14-15 of them, a plain
+# USB 2.0 charge cable lights 5. Without a chip the USB-C rules cap a cable at 3 A,
+# so 60 W at 20 V. These are estimates from the wiring, not a chip's claim.
+WIRE_BITS = 0x7FFFF
+BASIC_MAX_WIRES = 7
+FULL_MIN_WIRES = 12
+CHIPLESS_LIMIT_WATTS = 60
+
+
+def wire_count(status):
+    return bin(status & WIRE_BITS).count("1")
+
+
+def wiring(status):
+    """'basic', 'full' or 'partial' for a cable with no chip."""
+    count = wire_count(status)
+    if count <= BASIC_MAX_WIRES:
+        return "basic"
+    return "full" if count >= FULL_MIN_WIRES else "partial"
+
+
 def bits(value, high, low):
     return (value >> low) & ((1 << (high - low + 1)) - 1)
 
@@ -48,8 +71,12 @@ def decode(record):
         "plug": None,
         "epr": False,
         "svids": [f"{svid:04X}" for svid in svids],
+        "wires": wire_count(status),
+        "wiring": wiring(status),
+        "limit_watts": None,
     }
     if not id_header:
+        cable["limit_watts"] = CHIPLESS_LIMIT_WATTS
         return cable
     cable["vendor_id"] = f"{id_header & 0xFFFF:04X}"
     product_type = bits(id_header, 29, 27)
@@ -71,11 +98,19 @@ def decode(record):
     return cable
 
 
+def data_rate(title_text):
+    """The data rate for the small print, when the main line names USB 2.0 without one."""
+    return "480 Mbps" if "USB 2.0" in title_text else None
+
+
 def title(cable):
     """Suggested main label line."""
     if not cable["emarker"]:
-        return "No e-marker"
-    parts = [cable["speed"], f"{cable['watts']}W" if cable["watts"] else None]
+        return {"basic": "~USB 2.0 · 60W max", "full": "Full wiring · 60W max"}.get(
+            cable.get("wiring"), "No e-marker")
+    limit = cable.get("limit_watts")
+    parts = [cable["speed"],
+             f"{cable['watts']}W" if cable["watts"] else (f"{limit}W max" if limit else None)]
     return " · ".join(part for part in parts if part) or "Unknown cable"
 
 

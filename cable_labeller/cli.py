@@ -10,9 +10,16 @@ from . import decode, printer, render, site, store, tester
 SPEEDS = ["2.0", "5G", "10G", "20G", "40G", "80G"]
 
 
+def current(cable):
+    """A saved reading with every derived field, even if it was saved by an older version."""
+    return {**cable, **(decode.decode(cable["raw"]) or {})}
+
+
 def describe(cable):
+    cable = current(cable)
     if not cable["emarker"]:
-        return "no e-marker chip reported"
+        kind = {"basic": "basic wiring (USB 2.0 class, estimated)", "full": "full wiring, speed unknown"}
+        return f"no e-marker chip; {kind.get(cable.get('wiring'), 'partial wiring')}, {cable['wires']} wires, 60 W max"
     parts = [cable["speed"], cable["watts"] and f"{cable['watts']}W", cable["length"],
              "active" if cable["active"] else "passive",
              cable["displayport"] and "DisplayPort", f"vendor {cable['vendor_id']}"]
@@ -20,6 +27,7 @@ def describe(cable):
 
 
 def label_title(cable, args):
+    cable = current(cable)
     if args.title:
         return args.title
     if args.speed:
@@ -29,7 +37,8 @@ def label_title(cable, args):
 
 
 def subtitle(number, record):
-    return f"#{number} · {record['tested']}"
+    rate = decode.data_rate(record["title"])
+    return " · ".join(part for part in (rate, f"#{number}", record["tested"]) if part)
 
 
 def write_images(number, record, style, show, caps):
@@ -93,7 +102,7 @@ def cmd_watch(args):
 
 def cmd_render(args):
     record = store.get(args.number)
-    if args.speed or args.title:
+    if args.speed or args.title or args.refresh:
         record["title"] = label_title(record["cable"], args)
         store.put(record, args.number)
     write_images(args.number, record, args.style, args.open, args.caps)
@@ -167,6 +176,8 @@ def main(argv=None):
     watch.set_defaults(run=cmd_watch)
     again = commands.add_parser("render", parents=[look], help="redraw a saved cable's label")
     again.add_argument("number", type=int)
+    again.add_argument("--refresh", action="store_true",
+                       help="work the label title out again from the saved reading")
     again.set_defaults(run=cmd_render)
     send = commands.add_parser("print", parents=[look], help="print a saved cable's label")
     send.add_argument("number", type=int, nargs="?")

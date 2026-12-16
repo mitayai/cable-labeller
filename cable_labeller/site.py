@@ -26,7 +26,7 @@ details p {{ margin: 0 0 .9rem; font-size: .95rem; opacity: .85; }}
 <p><strong>{title}</strong></p>
 <p><small>Tap a line to see what it means.</small></p>
 {rows}
-<p><small>Values are what the cable's chip reports to a tester, not measured performance.</small></p>
+<p><small>Values come from a tester: what the cable's chip reports, or an estimate from its wiring when it has no chip. They are not measured performance.</small></p>
 </html>
 """
 
@@ -53,8 +53,15 @@ HELP = {
                           "None means ordinary data and charging.",
     "Vendor ID": "A four-character code registered to the cable's maker. "
                  "It's shown as reported and isn't looked up here.",
-    "Chip": "This cable has no e-marker chip, so there are no ratings to report. "
-            "Short or low-power cables often don't have one.",
+    "E-marker chip (none)": "This cable has no e-marker chip, so it reports no ratings. "
+                            "Short or low-power cables often don't have one.",
+    "Charging": "Without a chip the USB-C rules cap a cable at 3 A, which is 60 W at 20 V. "
+                "That covers phones and most laptops.",
+    "Data": "Estimated from how many wires the tester found connected. A cable with only a few "
+            "wires is USB 2.0 class, at most 480 Mbps. Full wiring means it could carry faster "
+            "data, but without a chip the speed can't be told.",
+    "Wires detected": "How many of the cable's 19 internal wire connections the tester found. "
+                      "Full-featured cables show 14 or 15. Basic charge cables show about 5.",
 }
 
 
@@ -110,9 +117,18 @@ def rows(record):
             ("Vendor ID", cable["vendor_id"]),
         ]
     else:
-        items.append(("Chip", "none reported"))
+        info = decode.decode(record["cable"]["raw"]) or {}
+        kind = info.get("wiring")
+        items += [
+            ("E-marker chip", "none"),
+            ("Charging", f"up to {decode.CHIPLESS_LIMIT_WATTS} W (limit without a chip)"),
+            ("Data", {"basic": "USB 2.0 class (estimated)", "full": "unknown (full wiring)"}.get(
+                kind, "unknown")),
+            ("Wires detected", f"{info.get('wires', '?')} of 19"),
+        ]
     def item(label, value):
-        key = "Type (active)" if label == "Type" and value == "active" else label
+        key = "Type (active)" if label == "Type" and value == "active" else (
+            "E-marker chip (none)" if label == "E-marker chip" and value == "none" else label)
         return (f"<details><summary><span>{escape(label)}</span><span>{escape(str(value))}</span></summary>"
                 f"<p>{escape(HELP.get(key, ''))}</p></details>")
     return "\n".join(item(k, v) for k, v in items)

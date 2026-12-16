@@ -44,7 +44,7 @@ class DecodeTests(unittest.TestCase):
     def test_cable_without_chip(self):
         record = "00019801,0073" + ",00000000" * 5
         cable = decode.decode(record)
-        self.assertEqual(decode.title(cable), "No e-marker")
+        self.assertEqual(decode.title(cable), "~USB 2.0 · 60W max")
 
     def test_truncated_record_is_rejected(self):
         with self.assertRaises(ValueError):
@@ -152,6 +152,23 @@ class CommandTests(unittest.TestCase):
         pages = site.build(store.load(), store.DATA / "site")
         self.assertEqual([p.relative_to(store.DATA / "site").as_posix() for p in pages[:2]],
                          ["c/1/index.html", "C/1/index.html"])
+
+    def test_chipless_cables_are_judged_by_wiring(self):
+        from cable_labeller import decode
+        zeros = ",".join(["00000000"] * 5 + ["0000", "00000000"] * 6 + ["0000"])
+        plain = decode.decode(f"00058030,0078,{zeros}")      # 5 wires lit
+        full = decode.decode(f"0001E7FF,0043,{zeros}")        # 15 wires lit
+        self.assertEqual((plain["wires"], plain["wiring"]), (5, "basic"))
+        self.assertEqual((full["wires"], full["wiring"]), (15, "full"))
+        self.assertEqual(decode.title(plain), "~USB 2.0 · 60W max")
+        self.assertEqual(decode.title(full), "Full wiring · 60W max")
+        # a speed the user measured is kept, with the power limit
+        measured = decode.title({**plain, "emarker": True, "speed": "USB 5G"})
+        self.assertEqual(measured, "USB 5G · 60W max")
+        # the data rate goes in the small print, and only for USB 2.0
+        record = {"title": decode.title(plain), "tested": "2026-01-01"}
+        self.assertEqual(cli.subtitle(2, record), "480 Mbps · #2 · 2026-01-01")
+        self.assertEqual(cli.subtitle(2, {"title": measured, "tested": "2026-01-01"}), "#2 · 2026-01-01")
 
     def test_unknown_number(self):
         code, out = self.run_cli("render", "9")

@@ -46,6 +46,22 @@ objects. Bits used from cable VDO 1: speed 2..0, current 6..5, maximum voltage
 - The USB4 cable is rated 40 Gbit/s but its chip gives the Gen4 (80 Gbit/s class)
   code. Not yet compared with the tester's screen.
 
+### Cables with no e-marker chip
+
+The status word keeps working without a chip. One bit per internal wire connection
+(19 bits), so counting set bits gives a rough picture of the cable's wiring:
+
+| Cable | Status | Wires lit |
+|---|---|---|
+| USB 2.0 charge cable (with chip) | `00019801` | 5 |
+| plain cable, no chip | `00058030` | 5 |
+| dual reference cable | `0001E7BF` | 14 |
+| USB4 reference cable | `0001E7FF` | 15 |
+
+Fewer than 8 wires is treated as a basic USB 2.0-class cable, 12 or more as full
+wiring. Which bit is which wire is not known; the split is calibrated on these four
+captures and is an estimate. Without a chip the USB-C limit of 3 A applies (60 W).
+
 ## Not yet verified
 
 - Units of the second value (possibly milliohms) and the meaning of the status bits.
