@@ -74,11 +74,26 @@ def decode(record):
         "wires": wire_count(status),
         "wiring": wiring(status),
         "limit_watts": None,
+        # Everything the tester sent, as it came (8 hex digits per 32-bit value).
+        "status_hex": f"{status:08X}",
+        "wire_bits": format(status & WIRE_BITS, "019b"),
+        "id_header": f"{id_header:08X}",
+        "cert_stat": f"{cert_stat:08X}",
+        "product_vdo": f"{product:08X}",
+        "vdo1": f"{vdo1:08X}",
+        "vdo2": f"{vdo2:08X}",
+        "modes": [(f"{svid:04X}", f"{mode:08X}") for svid, mode in zip(values[7::2], values[8::2]) if svid],
     }
     if not id_header:
         cable["limit_watts"] = CHIPLESS_LIMIT_WATTS
         return cable
     cable["vendor_id"] = f"{id_header & 0xFFFF:04X}"
+    cable["usb_host"] = bool(bits(id_header, 31, 31))     # USB communications capable as host
+    cable["usb_device"] = bool(bits(id_header, 30, 30))   # ... as device
+    cable["modal"] = bool(bits(id_header, 26, 26))        # supports alternate modes
+    cable["xid"] = f"{cert_stat:08X}" if cert_stat else None
+    cable["product_id"] = f"{bits(product, 31, 16):04X}" if product else None
+    cable["device_version"] = f"{bits(product, 15, 0):04X}" if product else None
     product_type = bits(id_header, 29, 27)
     cable["active"] = product_type == 4
     if product_type not in (3, 4):
@@ -88,6 +103,8 @@ def decode(record):
     cable["speed"] = SPEEDS.get(bits(vdo1, 2, 0))
     cable["plug"] = PLUGS.get(bits(vdo1, 19, 18))
     cable["epr"] = bool(bits(vdo1, 17, 17))  # EPR (up to 240 W) capable, USB PD 3.1
+    cable["hw_version"] = bits(vdo1, 31, 28)
+    cable["fw_version"] = bits(vdo1, 27, 24)
     cable["volts"] = volts
     cable["amps"] = current
     if current:

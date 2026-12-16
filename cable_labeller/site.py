@@ -19,6 +19,8 @@ summary::-webkit-details-marker {{ display: none; }}
 summary span:first-child {{ font-weight: 600; }}
 summary span:first-child::after {{ content: " \\24D8"; font-weight: 400; opacity: .6; }}
 summary span:last-child {{ text-align: right; }}
+h2 {{ font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; opacity: .6; margin: 1.6rem 0 .2rem; }}
+.mono {{ font-family: ui-monospace, monospace; font-size: .9rem; word-break: break-all; }}
 details p {{ margin: 0 0 .9rem; font-size: .95rem; opacity: .85; }}
 @media (prefers-color-scheme: dark) {{ body {{ background: #111; color: #eee; }} }}
 </style>
@@ -60,8 +62,29 @@ HELP = {
     "Data": "Estimated from how many wires the tester found connected. A cable with only a few "
             "wires is USB 2.0 class, at most 480 Mbps. Full wiring means it could carry faster "
             "data, but without a chip the speed can't be told.",
-    "Wires detected": "How many of the cable's 19 internal wire connections the tester found. "
-                      "Full-featured cables show 14 or 15. Basic charge cables show about 5.",
+    "Wires lit": "How many of the cable's 19 internal wire connections the tester found. "
+                 "Full-featured cables show 14 or 15. Basic charge cables show about 5. "
+                 "The row of 1s and 0s is the same information, one digit per connection.",
+    "Product ID": "A code the cable's maker gave this product. Only some chips fill it in.",
+    "Device version": "The version of the cable's chip hardware, as the maker reports it.",
+    "Certification ID": "The number USB-IF assigned when the cable was certified. "
+                        "Most cables have none (all zeros), which only means it wasn't registered.",
+    "Hardware / firmware": "Version numbers inside the chip. Many makers leave them at 0.",
+    "USB communication": "Whether the chip says it can talk USB itself, as a host or as a device. "
+                         "Cable chips normally say no.",
+    "Alternate modes supported": "Whether the chip supports extra modes such as DisplayPort or Thunderbolt.",
+    "Status word": "The tester's own wiring report: one bit per internal wire connection, plus a few "
+                   "flags that aren't decoded. It's shown as the tester sent it.",
+    "Resistance reading": "A number the tester reports for the cable. Its unit isn't confirmed (it may be "
+                          "milliohms). Longer or thinner cables read higher, so it's useful for comparing cables.",
+    "ID header": "The chip's identity word, as a USB Power Delivery value. Holds the vendor ID and the cable type.",
+    "Certification word": "The certification ID as sent. All zeros means none.",
+    "Product word": "The product ID and device version as sent. All zeros means none.",
+    "Cable word 1": "The main cable ratings as sent: speed, current, voltage, length, connector.",
+    "Cable word 2": "Extra ratings that apply to active cables only. Zero on passive cables.",
+    "Alternate modes": "The extra modes the chip lists, as vendor-code and mode pairs.",
+    "Raw record": "Everything the tester sent for this cable, exactly as received: status word, "
+                  "resistance reading, then the chip's words.",
 }
 
 
@@ -98,8 +121,7 @@ def index(cables, prefix):
 
 
 def rows(record):
-    cable = {**record["cable"], **{k: v for k, v in (decode.decode(record["cable"]["raw"]) or {}).items()
-                                   if k in ("plug", "epr", "svids")}}
+    cable = decode.decode(record["cable"]["raw"]) or record["cable"]
     yes_no = lambda flag: "yes" if flag else "no"
     items = [("Tested", record["tested"])]
     if cable["emarker"]:
@@ -114,22 +136,53 @@ def rows(record):
             ("Extended power (240 W)", yes_no(cable["epr"])),
             ("DisplayPort listed", yes_no(cable["displayport"])),
             ("Other modes listed", ", ".join(cable["svids"]) if cable["svids"] else "none"),
+            ("## Cable identity", ""),
             ("Vendor ID", cable["vendor_id"]),
+            ("Product ID", cable.get("product_id") or "not given"),
+            ("Device version", cable.get("device_version") or "not given"),
+            ("Certification ID", cable.get("xid") or "none"),
+            ("Hardware / firmware", f"{cable.get('hw_version', 0)} / {cable.get('fw_version', 0)}"),
+            ("USB communication", ", ".join(
+                name for name, on in (("host", cable.get("usb_host")), ("device", cable.get("usb_device"))) if on)
+                or "none"),
+            ("Alternate modes supported", yes_no(cable.get("modal"))),
         ]
     else:
-        info = decode.decode(record["cable"]["raw"]) or {}
-        kind = info.get("wiring")
+        kind = cable.get("wiring")
         items += [
             ("E-marker chip", "none"),
             ("Charging", f"up to {decode.CHIPLESS_LIMIT_WATTS} W (limit without a chip)"),
             ("Data", {"basic": "USB 2.0 class (estimated)", "full": "unknown (full wiring)"}.get(
                 kind, "unknown")),
-            ("Wires detected", f"{info.get('wires', '?')} of 19"),
         ]
+    items += [
+        ("## Raw tester data", ""),
+        ("Status word", cable["status_hex"]),
+        ("Wires lit", f"{cable['wires']} of 19"),
+        ("Wiring map", cable["wire_bits"]),
+        ("Resistance reading", f"{cable['resistance_raw']} (raw)"),
+    ]
+    if cable["emarker"]:
+        items += [
+            ("ID header", cable["id_header"]),
+            ("Certification word", cable["cert_stat"]),
+            ("Product word", cable["product_vdo"]),
+            ("Cable word 1", cable["vdo1"]),
+            ("Cable word 2", cable["vdo2"]),
+            ("Alternate modes", ", ".join(f"{svid}:{mode}" for svid, mode in cable["modes"]) or "none"),
+        ]
+    items.append(("Raw record", cable["raw"]))
+    mono = {"Status word", "Wiring map", "ID header", "Certification word", "Product word",
+            "Cable word 1", "Cable word 2", "Raw record", "Vendor ID", "Product ID", "Device version",
+            "Certification ID", "Alternate modes"}
+
     def item(label, value):
+        if label.startswith("## "):
+            return f"<h2>{escape(label[3:])}</h2>"
         key = "Type (active)" if label == "Type" and value == "active" else (
             "E-marker chip (none)" if label == "E-marker chip" and value == "none" else label)
-        return (f"<details><summary><span>{escape(label)}</span><span>{escape(str(value))}</span></summary>"
+        css = ' class="mono"' if label in mono else ""
+        return (f"<details><summary><span>{escape(label)}</span><span{css}>{escape(str(value))}</span></summary>"
                 f"<p>{escape(HELP.get(key, ''))}</p></details>")
     return "\n".join(item(k, v) for k, v in items)
 
