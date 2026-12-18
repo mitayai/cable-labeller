@@ -192,7 +192,53 @@ class CommandTests(unittest.TestCase):
         page = site.rows(record)
         self.assertIn("Tested through", page)
         self.assertNotIn("Vendor ID", page)
+        self.assertIn("480 Mbit/s (USB 2.0)", page)
+        self.assertIn("345 of 1000", page)
+        self.assertIn("up to 10 Gbit/s", site.rows({**record, "cable": usb3}))
         self.assertNotIn("CABE", page.replace(usb2["raw"], ""))
+
+    def test_hand_added_rows_and_photos(self):
+        self.run_cli("watch", "--from", str(FIXTURE))
+        code, out = self.run_cli("info", "1", "Tester screen=0.48 Gbit/s · 10 W", "Brand=Acme")
+        self.assertEqual(code, 0)
+        self.run_cli("info", "1", "tester screen=0.48 Gbit/s · 12 W")        # same label replaces
+        self.assertEqual([r["value"] for r in store.get(1)["info"]], ["0.48 Gbit/s · 12 W", "Acme"])
+        self.assertEqual(self.run_cli("info", "1", "nonsense")[0], 1)          # needs LABEL=VALUE
+        self.assertEqual(self.run_cli("info", "1", "## x=y")[0], 1)            # headings are reserved
+        # a photo with location and device metadata
+        source = Path(self.folder.name) / "phone.jpg"
+        exif = Image.Exif()
+        exif[0x010F] = "PhoneMaker"                                              # make
+        exif[0x8825] = {1: "N", 2: (47.0, 0.0, 0.0), 3: "E", 4: (9.0, 0.0, 0.0)}  # GPS
+        Image.new("RGB", (3000, 2000), "red").save(source, exif=exif)
+        with Image.open(source) as before:
+            self.assertTrue(len(before.getexif()) > 0)
+        code, _ = self.run_cli("image", "1", str(source), "--caption", "Tester screen")
+        self.assertEqual(code, 0)
+        with Image.open(store.DATA / "images" / "1" / "1.jpg") as saved:
+            self.assertEqual(max(saved.size), 1200)
+            self.assertEqual(len(saved.getexif()), 0)                           # location etc. gone
+        self.assertEqual(self.run_cli("image", "1", str(Path(self.folder.name) / "missing.jpg"))[0], 1)
+        # a re-read keeps both
+        self.run_cli("read", "--from", str(FIXTURE), "--id", "1")
+        self.assertEqual(len(store.get(1)["info"]), 2)
+        self.assertEqual(len(store.get(1)["images"]), 1)
+        # the page shows them, with the photo copied beside it
+        site.build(store.load(), store.DATA / "site")
+        page = (store.DATA / "site" / "c" / "1" / "index.html").read_text()
+        self.assertIn("Added by hand", page)
+        self.assertIn("Written in by hand", page)
+        self.assertIn('<img src="img/1.jpg" alt="Tester screen"', page)
+        for folder in ("c", "C"):
+            self.assertTrue((store.DATA / "site" / folder / "1" / "img" / "1.jpg").exists())
+        # removing takes them off the page and the disk
+        self.run_cli("info", "1", "--remove", "Brand")
+        self.run_cli("image", "1", "--remove", "1.jpg")
+        self.assertFalse((store.DATA / "images" / "1" / "1.jpg").exists())
+        site.build(store.load(), store.DATA / "site")
+        page = (store.DATA / "site" / "c" / "1" / "index.html").read_text()
+        self.assertNotIn("Photos", page)
+        self.assertNotIn("Brand", page)
 
     def test_unknown_number(self):
         code, out = self.run_cli("render", "9")

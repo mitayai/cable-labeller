@@ -5,7 +5,7 @@ import datetime
 import subprocess
 import sys
 
-from . import decode, printer, render, site, store, tester
+from . import decode, photos, printer, render, site, store, tester
 
 SPEEDS = ["2.0", "5G", "10G", "20G", "40G", "80G"]
 
@@ -65,6 +65,10 @@ def write_images(number, record, style, show, caps):
 def keep(cable, args, number=None):
     record = {"tested": datetime.date.today().isoformat(),
               "title": label_title(cable, args), "cable": cable}
+    if number is not None:
+        # A re-read replaces the tester data but keeps what was written or photographed by hand.
+        old = store.get(number)
+        record.update({key: old[key] for key in ("info", "images") if key in old})
     number = store.put(record, number)
     print(f"cable #{number}: {describe(cable)}")
     write_images(number, record, args.style, args.open, args.caps)
@@ -144,6 +148,68 @@ def cmd_print(args):
     return 0
 
 
+def cmd_info(args):
+    record = store.get(args.number)
+    info = record.setdefault("info", [])
+    changed = False
+    for label in args.remove or []:
+        kept = [row for row in info if row["label"].lower() != label.strip().lower()]
+        if len(kept) == len(info):
+            raise KeyError(f"cable #{args.number} has no info row '{label}'")
+        info[:] = kept
+        changed = True
+    for pair in args.items:
+        label, equals, value = pair.partition("=")
+        label, value = label.strip(), value.strip()
+        if not equals or not label or not value:
+            raise ValueError(f"expected LABEL=VALUE, got {pair!r}")
+        if label[0] in "#<@" or len(label) > 40 or len(value) > 300:
+            raise ValueError(f"label or value not allowed: {pair[:60]!r}")
+        for row in info:
+            if row["label"].lower() == label.lower():
+                row.update(label=label, value=value)
+                break
+        else:
+            info.append({"label": label, "value": value})
+        changed = True
+    if changed:
+        store.put(record, args.number)
+    print(f"cable #{args.number} hand-added rows:" if info else f"cable #{args.number} has no hand-added rows")
+    for row in info:
+        print(f"  {row['label']}: {row['value']}")
+    if changed:
+        print("Not published. Rebuild the pages with: cable-label site")
+    return 0
+
+
+def cmd_image(args):
+    record = store.get(args.number)
+    images = record.setdefault("images", [])
+    changed = False
+    if args.remove:
+        kept = [item for item in images if item["file"] != args.remove]
+        if len(kept) == len(images):
+            raise KeyError(f"cable #{args.number} has no photo '{args.remove}'")
+        photos.remove(args.number, args.remove)
+        images[:] = kept
+        changed = True
+    if args.file:
+        caption = (args.caption or "").strip()
+        if len(caption) > 200:
+            raise ValueError("caption is longer than 200 characters")
+        name = photos.add(args.number, args.file, images)
+        images.append({"file": name, "caption": caption})
+        changed = True
+    if changed:
+        store.put(record, args.number)
+    print(f"cable #{args.number} photos:" if images else f"cable #{args.number} has no photos")
+    for item in images:
+        print(f"  {item['file']}  {item['caption']}")
+    if changed:
+        print("Not published. Rebuild the pages with: cable-label site")
+    return 0
+
+
 def cmd_list(_args):
     for number, record in sorted(store.load().items(), key=lambda item: int(item[0])):
         print(f"#{number:<4} {record['tested']}  {record['title']:<22} {describe(record['cable'])}")
@@ -190,6 +256,19 @@ def main(argv=None):
     send.add_argument("--dry-run", action="store_true", help="check the printer, send nothing")
     send.add_argument("--bluetooth", metavar="ADDRESS[/CHANNEL]", help="use Bluetooth instead of USB")
     send.set_defaults(run=cmd_print)
+    info = commands.add_parser("info", help="add, change or remove hand-written rows on a cable's page")
+    info.add_argument("number", type=int)
+    info.add_argument("items", nargs="*", metavar="LABEL=VALUE", help="rows to add or replace")
+    info.add_argument("--remove", action="append", metavar="LABEL", help="delete a row (repeatable)")
+    info.set_defaults(run=cmd_info)
+
+    image = commands.add_parser("image", help="add or remove a photo on a cable's page")
+    image.add_argument("number", type=int)
+    image.add_argument("file", nargs="?", help="photo to add; a cleaned, smaller copy is saved")
+    image.add_argument("--caption", help="text under the photo")
+    image.add_argument("--remove", metavar="NAME", help="delete a saved photo, e.g. 1.jpg")
+    image.set_defaults(run=cmd_image)
+
     commands.add_parser("list", help="list saved cables").set_defaults(run=cmd_list)
     commands.add_parser("site", help="build the QR target pages").set_defaults(run=cmd_site)
 

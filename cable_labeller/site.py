@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Generate the static pages the QR codes point at. Nothing is uploaded."""
+import shutil
 from html import escape
 from urllib.parse import urlsplit
 
-from . import decode, render
+from . import decode, photos, render
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -20,6 +21,9 @@ summary span:first-child {{ font-weight: 600; }}
 summary span:first-child::after {{ content: " \\24D8"; font-weight: 400; opacity: .6; }}
 summary span:last-child {{ text-align: right; }}
 h2 {{ font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; opacity: .6; margin: 1.6rem 0 .2rem; }}
+figure {{ margin: .8rem 0; }}
+figure img {{ width: 100%; height: auto; border-radius: .4rem; }}
+figcaption {{ font-size: .9rem; opacity: .8; }}
 .mono {{ font-family: ui-monospace, monospace; font-size: .9rem; word-break: break-all; }}
 details p {{ margin: 0 0 .9rem; font-size: .95rem; opacity: .85; }}
 @media (prefers-color-scheme: dark) {{ body {{ background: #111; color: #eee; }} }}
@@ -57,6 +61,13 @@ HELP = {
                       "The speed and power on the label come from the tester's screen.",
     "Cable chip": "The identity the tester reads belongs to the adapter, not the cable, "
                   "so the vendor, product and chip words below describe the adapter.",
+    "Likely speed": "Worked out from which data wires the tester found, not measured. USB 2.0 wiring "
+                    "can't carry more than 480 Mbit/s. A USB-A plug tops out at 10 Gbit/s even when the "
+                    "cable has all its USB 3 wires.",
+    "Resistance vs cut-off": "The tester's manual says it only measures a cable whose power-line resistance "
+                             "is below 1000 milliohms. This is the reading against that limit. It includes "
+                             "the adapter and the USB-A plug, so it reads higher than the same cable tested "
+                             "USB-C to USB-C. Lower is better.",
     "Power rating": "A-to-C readings carry no power rating, so any wattage on the label comes from the tester's screen.",
     "Vendor ID": "A four-character code registered to the cable's maker. "
                  "It's shown as reported and isn't looked up here.",
@@ -125,81 +136,141 @@ def index(cables, prefix):
     return INDEX.format(count=len(cables), items=items)
 
 
+HAND_SLOT = "@hand"  # where hand-added rows and photos go among the derived rows
+
+
+def _chip(c):
+    return c["emarker"]
+
+
+def _adapter(c):
+    return bool(c.get("adapter"))
+
+
+def _chipless(c):
+    return not c["emarker"] and not c.get("adapter")
+
+
+def _any(c):
+    return True
+
+
+def _yes_no(flag):
+    return "yes" if flag else "no"
+
+
+def _blank(c, r):
+    return ""
+
+
+# One entry per row of the page, in page order: (when it applies, label, how to work out its value).
+# A label starting "## " is a heading. To add a derived row, add one entry here, and give it a line
+# in HELP. Rows written by hand are not listed here; they come from the cable's record.
+DERIVED = [
+    (_any, "Tested", lambda c, r: r["tested"]),
+    # read through the tester's USB-A adapter (A-to-C cable)
+    (_adapter, "Tested through", lambda c, r: "tester's USB-A adapter (A-to-C cable)"),
+    (_adapter, "Cable chip", lambda c, r: "not readable through the adapter"),
+    (_adapter, "Data", lambda c, r: {"basic": "USB 2.0 wiring (estimated)",
+                                      "full": "full USB 3 wiring (estimated)"}.get(c.get("wiring"), "partial wiring")),
+    (_adapter, "Likely speed", lambda c, r: {
+        "basic": "480 Mbit/s (USB 2.0)",
+        "full": "up to 10 Gbit/s (a USB-A plug can't go faster)"}.get(
+            c.get("wiring"), "unclear (some data wires missing or not found)")),
+    (_adapter, "Power rating", lambda c, r: "not reported by the tester"),
+    # a cable with an e-marker chip
+    (_chip, "Speed (chip)", lambda c, r: c["speed"] or "unknown"),
+    (_chip, "Power", lambda c, r: f"{c['watts']} W ({c['volts']} V, {c['amps']} A)" if c["watts"] else "unknown"),
+    (_chip, "Length class", lambda c, r: c["length"] or "unknown"),
+    (_chip, "Type", lambda c, r: "active" if c["active"] else "passive"),
+    (_chip, "E-marker chip", lambda c, r: "yes"),
+    (_chip, "Far-end connector", lambda c, r: c["plug"] or "unknown"),
+    (_chip, "Extended power (240 W)", lambda c, r: _yes_no(c["epr"])),
+    (_chip, "DisplayPort listed", lambda c, r: _yes_no(c["displayport"])),
+    (_chip, "Other modes listed", lambda c, r: ", ".join(c["svids"]) if c["svids"] else "none"),
+    (_chip, "## Cable identity", _blank),
+    (_chip, "Vendor ID", lambda c, r: c["vendor_id"]),
+    (_chip, "Product ID", lambda c, r: c.get("product_id") or "not given"),
+    (_chip, "Device version", lambda c, r: c.get("device_version") or "not given"),
+    (_chip, "Certification ID", lambda c, r: c.get("xid") or "none"),
+    (_chip, "Hardware / firmware", lambda c, r: f"{c.get('hw_version', 0)} / {c.get('fw_version', 0)}"),
+    (_chip, "USB communication", lambda c, r: ", ".join(
+        name for name, on in (("host", c.get("usb_host")), ("device", c.get("usb_device"))) if on) or "none"),
+    (_chip, "Alternate modes supported", lambda c, r: _yes_no(c.get("modal"))),
+    # a cable with no chip
+    (_chipless, "E-marker chip", lambda c, r: "none"),
+    (_chipless, "Charging", lambda c, r: f"up to {decode.CHIPLESS_LIMIT_WATTS} W (limit without a chip)"),
+    (_chipless, "Data", lambda c, r: {"basic": "USB 2.0 class (estimated)",
+                                       "full": "unknown (full wiring)"}.get(c.get("wiring"), "unknown")),
+    # rows and photos added by hand
+    (_any, HAND_SLOT, None),
+    # what the tester sent
+    (_any, "## Raw tester data", _blank),
+    (_any, "Status word", lambda c, r: c["status_hex"]),
+    (_any, "Wires lit", lambda c, r: f"{c['wires']} of 19"),
+    (_any, "Wiring map", lambda c, r: c["wire_bits"]),
+    (_any, "Resistance reading", lambda c, r: f"{c['resistance_raw']} (raw)"),
+    (_adapter, "Resistance vs cut-off", lambda c, r: f"{c['resistance_raw']} of 1000 (adapter included)"),
+    (_chip, "ID header", lambda c, r: c["id_header"]),
+    (_chip, "Certification word", lambda c, r: c["cert_stat"]),
+    (_chip, "Product word", lambda c, r: c["product_vdo"]),
+    (_chip, "Cable word 1", lambda c, r: c["vdo1"]),
+    (_chip, "Cable word 2", lambda c, r: c["vdo2"]),
+    (_chip, "Alternate modes", lambda c, r: ", ".join(f"{svid}:{mode}" for svid, mode in c["modes"]) or "none"),
+    (_any, "Raw record", lambda c, r: c["raw"]),
+]
+
+MONO = {"Status word", "Wiring map", "ID header", "Certification word", "Product word",
+        "Cable word 1", "Cable word 2", "Raw record", "Vendor ID", "Product ID", "Device version",
+        "Certification ID", "Alternate modes"}
+BY_HAND = "Written in by hand. The tester did not measure this."
+PHOTOS = "<photos>"
+
+
+def photos_html(record):
+    figures = []
+    for item in record.get("images", []):
+        caption = item.get("caption") or ""
+        figures.append(
+            f'<figure><img src="img/{escape(item["file"])}" alt="{escape(caption or "Photo of the cable")}" '
+            f'loading="lazy">' + (f"<figcaption>{escape(caption)}</figcaption>" if caption else "") + "</figure>")
+    return "<h2>Photos</h2>\n" + "\n".join(figures)
+
+
+def hand_items(record):
+    items = []
+    if record.get("info"):
+        items.append(("## Added by hand", ""))
+        items += [(row["label"], row["value"], BY_HAND) for row in record["info"]]
+    if record.get("images"):
+        items.append((PHOTOS, photos_html(record)))
+    return items
+
+
 def rows(record):
     cable = decode.decode(record["cable"]["raw"]) or record["cable"]
-    yes_no = lambda flag: "yes" if flag else "no"
-    items = [("Tested", record["tested"])]
-    if cable.get("adapter"):
-        # The tester's own USB-A adapter reports a fixed identity of its own. None of it
-        # describes the cable, so only the wiring and resistance are shown.
-        items += [
-            ("Tested through", "tester's USB-A adapter (A-to-C cable)"),
-            ("Cable chip", "not readable through the adapter"),
-            ("Data", {"basic": "USB 2.0 wiring (estimated)", "full": "full USB 3 wiring (estimated)"}.get(
-                cable.get("wiring"), "partial wiring")),
-            ("Power rating", "not reported by the tester"),
-        ]
-    elif cable["emarker"]:
-        items += [
-            ("Speed (chip)", cable["speed"] or "unknown"),
-            ("Power", f"{cable['watts']} W ({cable['volts']} V, {cable['amps']} A)"
-                      if cable["watts"] else "unknown"),
-            ("Length class", cable["length"] or "unknown"),
-            ("Type", "active" if cable["active"] else "passive"),
-            ("E-marker chip", "yes"),
-            ("Far-end connector", cable["plug"] or "unknown"),
-            ("Extended power (240 W)", yes_no(cable["epr"])),
-            ("DisplayPort listed", yes_no(cable["displayport"])),
-            ("Other modes listed", ", ".join(cable["svids"]) if cable["svids"] else "none"),
-            ("## Cable identity", ""),
-            ("Vendor ID", cable["vendor_id"]),
-            ("Product ID", cable.get("product_id") or "not given"),
-            ("Device version", cable.get("device_version") or "not given"),
-            ("Certification ID", cable.get("xid") or "none"),
-            ("Hardware / firmware", f"{cable.get('hw_version', 0)} / {cable.get('fw_version', 0)}"),
-            ("USB communication", ", ".join(
-                name for name, on in (("host", cable.get("usb_host")), ("device", cable.get("usb_device"))) if on)
-                or "none"),
-            ("Alternate modes supported", yes_no(cable.get("modal"))),
-        ]
-    else:
-        kind = cable.get("wiring")
-        items += [
-            ("E-marker chip", "none"),
-            ("Charging", f"up to {decode.CHIPLESS_LIMIT_WATTS} W (limit without a chip)"),
-            ("Data", {"basic": "USB 2.0 class (estimated)", "full": "unknown (full wiring)"}.get(
-                kind, "unknown")),
-        ]
-    items += [
-        ("## Raw tester data", ""),
-        ("Status word", cable["status_hex"]),
-        ("Wires lit", f"{cable['wires']} of 19"),
-        ("Wiring map", cable["wire_bits"]),
-        ("Resistance reading", f"{cable['resistance_raw']} (raw)"),
-    ]
-    if cable["emarker"]:
-        items += [
-            ("ID header", cable["id_header"]),
-            ("Certification word", cable["cert_stat"]),
-            ("Product word", cable["product_vdo"]),
-            ("Cable word 1", cable["vdo1"]),
-            ("Cable word 2", cable["vdo2"]),
-            ("Alternate modes", ", ".join(f"{svid}:{mode}" for svid, mode in cable["modes"]) or "none"),
-        ]
-    items.append(("Raw record", cable["raw"]))
-    mono = {"Status word", "Wiring map", "ID header", "Certification word", "Product word",
-            "Cable word 1", "Cable word 2", "Raw record", "Vendor ID", "Product ID", "Device version",
-            "Certification ID", "Alternate modes"}
+    items = []
+    for applies, label, value in DERIVED:
+        if not applies(cable):
+            continue
+        if label == HAND_SLOT:
+            items += hand_items(record)
+        else:
+            items.append((label, value(cable, record)))
 
-    def item(label, value):
+    def item(label, value, help_text=None):
+        if label == PHOTOS:
+            return value
         if label.startswith("## "):
             return f"<h2>{escape(label[3:])}</h2>"
-        key = "Type (active)" if label == "Type" and value == "active" else (
-            "E-marker chip (none)" if label == "E-marker chip" and value == "none" else label)
-        css = ' class="mono"' if label in mono else ""
+        if help_text is None:
+            key = "Type (active)" if label == "Type" and value == "active" else (
+                "E-marker chip (none)" if label == "E-marker chip" and value == "none" else label)
+            help_text = HELP.get(key, "")
+        css = ' class="mono"' if label in MONO and help_text != BY_HAND else ""
         return (f"<details><summary><span>{escape(label)}</span><span{css}>{escape(str(value))}</span></summary>"
-                f"<p>{escape(HELP.get(key, ''))}</p></details>")
-    return "\n".join(item(k, v) for k, v in items)
+                f"<p>{escape(help_text)}</p></details>")
+    return "\n".join(item(*entry) for entry in items)
 
 
 def build(cables, out):
@@ -217,6 +288,13 @@ def build(cables, out):
             page = directory / "index.html"
             page.write_text(html)
             written.append(page)
+            for item in record.get("images", []):
+                source = photos.folder(number) / item["file"]
+                if not source.exists():
+                    raise FileNotFoundError(f"photo {item['file']} of cable #{number} is missing: {source}")
+                (directory / "img").mkdir(exist_ok=True)
+                shutil.copyfile(source, directory / "img" / item["file"])
+                written.append(directory / "img" / item["file"])
     home = out / "index.html"
     home.write_text(index(cables, "/" + prefix if prefix else ""))
     written.append(home)
