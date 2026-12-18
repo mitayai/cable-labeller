@@ -135,8 +135,8 @@ not been checked against the USB or Thunderbolt specifications.
 
 ### Cables that look unhealthy
 
-If a cable's own screen or behaviour makes you doubt it, add `--suspect` when you scan it (or `render N --suspect`
-is not needed: use `add --skip-read N --suspect`). The label's small print then reads **maybe poor qual** in bold. It
+If a cable's own screen or behaviour makes you doubt it, add `--suspect` when you scan it, or later with
+`add --skip-read N --suspect`. The label's small print then reads **maybe poor qual** in bold. It
 goes on the line under the title, which is normally shorter than the title, so it costs no tape. `--no-suspect`
 clears it. Nothing about it goes on the cable's web page.
 
