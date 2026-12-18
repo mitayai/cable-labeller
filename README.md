@@ -12,8 +12,9 @@ It was made in lower case because GitHub paths are case-sensitive:
     CABLE_LABELLER_URL=https://github.com/mitayai/cable-labeller/tree/main/c \
         ./cable-label render 1 --no-caps
 
-**Status:** reading the tester, drawing labels and printing them over USB work.
-Bluetooth printing is written but untested.
+**Status:** reading the tester (including A-to-C cables through its USB-A adapter), drawing
+labels, publishing the pages and printing the labels over USB or Bluetooth all work, in one
+command (`cable-label add`).
 
 ## Hardware
 
@@ -54,9 +55,73 @@ code stays flat enough to scan.
 Records, previews and pages go in `data/` (not committed). `*-print.png` is the
 exact 76 px image to print; the other PNG is an enlarged preview on tape.
 
+## One command: read, publish, print
+
+    ./cable-label add                  # scan, publish the page, wait until it is live, print the label
+    ./cable-label add --dry-run        # check everything, build the page and label, publish nothing
+    ./cable-label add --yes --info "Tester screen=0.48 Gbit/s, 10 W" --image "photo.jpg|Tester screen"
+    ./cable-label add --skip-read 3    # publish and print an already-saved cable
+    ./cable-label add --id 3           # re-read cable 3 and publish it again
+
+In order, `add` checks the site repository and the printer first, so a problem shows up before
+anything is saved or published. It then reads the cable, adds any hand-written rows and photos,
+builds the pages, copies them into your site repository, commits and pushes, waits for the
+deploy, checks the page really answers, and prints the label last, so a label never points at a
+page that is not there. `--dry-run` works on a scratch copy and saves nothing.
+
+It needs a config file, `~/.config/cable-labeller/config.json` (or the path in
+`CABLE_LABELLER_CONFIG`). Nothing about your setup is in the code:
+
+    {
+      "printer": {"bluetooth": "AA:BB:CC:DD:EE:FF/2"},
+      "default_site": "main",
+      "sites": {
+        "main": {
+          "data": "~/cable-data/main",
+          "repo": "~/projects/my-site",
+          "dir": "cables/web",
+          "deploy_workflow": "deploy.yml"
+        }
+      }
+    }
+
+- `data`: the folder with `cables.json` and a `base-url` file (see QR address below).
+- `repo`: a git checkout whose pushes publish your site. `dir`: the folder in it that receives the pages.
+- `deploy_workflow`: optional. A GitHub Actions workflow to wait for (needs the `gh` CLI). Leave it out
+  if you deploy by hand; `add` then stops after the push and tells you how to finish.
+- `printer.bluetooth`: used when no USB printer is found. Pair the printer once first.
+- Several sites can share one config; choose with `--site NAME`.
+
+### Hand-written rows and photos
+
+The tester cannot know a cable's brand or what its own screen showed. Add them at any time:
+
+    ./cable-label info 3 "Brand=Acme" "Tester screen=0.48 Gbit/s, 10 W"   # --remove LABEL deletes one
+    ./cable-label image 3 photo.jpg --caption "Plug end"                  # --remove 1.jpg deletes one
+
+Rows appear under "Added by hand" and say so when tapped, and photos in their own section. Photos
+are shrunk to 1200 px and re-saved without any metadata (phone photos carry location and device
+details). Check what is in the picture itself before publishing. A re-read keeps them.
+
+### A-to-C cables
+
+A cable plugged in through the tester's USB-A adapter is recognised automatically, because the
+adapter announces a fixed identity of its own (ID header `2820CABE`, cable word `FF080000`), even
+with no cable attached. That identity is thrown away, since it is not the cable's. What is left is
+the status word and the resistance reading. From those, the page infers (and tags as *inferred*):
+
+- data speed, from which data wires are present: 5 lit wires is USB 2.0 (480 Mbit/s), 10 is USB 3
+  wiring, which means 5 or 10 Gbit/s because both use the same wires;
+- power, from the USB Type-C rule that an A-to-C cable only advertises default USB power:
+  5 V at 0.5 to 0.9 A, so 2.5 to 4.5 W. That is what the cable is designed to be offered. It is not
+  the most its wires could carry, and the tester reports no rating for these cables.
+
+The wire-count thresholds rest on a few captures; treat them as estimates.
+
 ## Printing
 
-Plug the printer into USB with the 12 mm tape loaded and the cover closed. It
+Plug the printer into USB (or pair it over Bluetooth and put its address in the config file)
+with the 12 mm tape loaded and the cover closed. It
 shows up as `/dev/usb/lpN`, which normal users cannot open. Copying
 `udev/70-pt-d610bt.rules` to `/etc/udev/rules.d/` and reloading udev
 (`sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=usbmisc`)
@@ -64,8 +129,8 @@ gives your logged-in account access.
 
 `print` reads the printer's status first and refuses to print if it reports an
 error such as an open cover or no tape. `--bluetooth ADDRESS/CHANNEL` sends the
-same bytes over a paired Bluetooth serial link (untested; find the channel with
-`sdptool search --bdaddr ADDRESS SP`).
+same bytes over a paired Bluetooth serial link (channel 2 on the PT-D610BT; find
+yours with `sdptool search --bdaddr ADDRESS SP`).
 
 ## QR address
 
@@ -91,7 +156,8 @@ leaves a thinner blank border than the QR standard asks for.
   screen and override with `--speed` or `--title`.
 - `USB 5G` and `USB 20G` assume a full-featured C-to-C cable.
 - The status and resistance values are stored raw and not interpreted.
-- A-to-C testing with the USB-A adapter has not been tried.
+- A-to-C readings carry no chip data and no power rating. Speed and power on their pages are
+  inferences from the wiring and the USB rules, and are tagged as such.
 - Identical cables report identical data, so each `read` makes a new number.
 - One printed label has been checked by eye and by phone; only 12 mm tape and one
   printer have been tried.

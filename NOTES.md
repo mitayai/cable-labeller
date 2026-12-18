@@ -62,6 +62,31 @@ Fewer than 8 wires is treated as a basic USB 2.0-class cable, 12 or more as full
 wiring. Which bit is which wire is not known; the split is calibrated on these four
 captures and is an estimate. Without a chip the USB-C limit of 3 A applies (60 W).
 
+## A-to-C cables through the USB-A adapter
+
+The tester's USB-A adapter reports a fixed identity of its own, with or without a cable on it.
+Captured 2026-12-18:
+
+| State | Status | Resistance (raw) | ID header | Product word | Cable word 1 |
+|---|---|---|---|---|---|
+| adapter alone, no cable | `00000000` | `0000` | `2820CABE` | `00000000` | `FF080000` |
+| adapter + a USB 2.0 A-to-C cable | `00011809` | `0159` | `2820CABE` | `FFFF0000` | `FF080000` |
+| adapter + a USB 3.2 Gen 2x2 dual A/C cable | `00017C0F` | `0138` | `2820CABE` | `FFFF0000` | `FF080000` |
+
+- ID header `2820CABE` (vendor code CABE) and cable word `FF080000` are constant, so they are the
+  adapter's, not the cable's. The product word `FFFF0000` appears once a cable is attached and was
+  identical for two different cables, so it is not the cable's either.
+- Only the status word and the resistance describe the cable. The same dual cable lit 14 wires
+  tested C to C and 10 through the adapter, because a USB-A plug has fewer contacts. A USB 2.0
+  A-to-C cable lit 5. Which bit is which wire is still unknown.
+- The manual says the tester measures only cables with a Vbus resistance below 1000 milliohms. The
+  resistance readings are plausibly milliohms, and through the adapter they include the adapter and
+  the USB-A plug. The same cable read 345, 337 and 337 on rescans.
+- The tester's own screen showed 0.48 Gbit/s and 10 W for the USB 2.0 A-to-C cable. The 10 W is not
+  in the data. The Type-C rules give an A-to-C cable default power (5 V, 0.5 to 0.9 A), so the pages
+  say 2.5 to 4.5 W and tag it as inferred. The health percentage is also not sent over Bluetooth.
+- The adapter's manual link (a QR code on its label) leads to a page that no longer exists.
+
 ## Not yet verified
 
 - Units of the second value (possibly milliohms) and the meaning of the status bits.

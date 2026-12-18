@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 import contextlib
 import io
+import json
 import os
 import subprocess
 import sys
@@ -12,7 +13,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PIL import Image  # noqa: E402
 
-from cable_labeller import cli, decode, printer, render, site, store, tester  # noqa: E402
+from unittest import mock  # noqa: E402
+
+from cable_labeller import cli, decode, printer, publish, render, site, store, tester  # noqa: E402
 
 PAIRS = ",0000,00000000" * 5
 # Records captured from the tester on 2026-11-27.
@@ -194,7 +197,11 @@ class CommandTests(unittest.TestCase):
         self.assertNotIn("Vendor ID", page)
         self.assertIn("480 Mbit/s (USB 2.0)", page)
         self.assertIn("345 of 1000", page)
-        self.assertIn("up to 10 Gbit/s", site.rows({**record, "cable": usb3}))
+        full_page = site.rows({**record, "cable": usb3})
+        self.assertIn("5 to 10 Gbit/s", full_page)
+        self.assertIn("2.5 to 4.5 W", page)
+        self.assertIn('<span class="tag">inferred</span>', page)
+        self.assertIn("Inferred, not measured.", page)
         self.assertNotIn("CABE", page.replace(usb2["raw"], ""))
 
     def test_hand_added_rows_and_photos(self):
@@ -244,6 +251,97 @@ class CommandTests(unittest.TestCase):
         code, out = self.run_cli("render", "9")
         self.assertEqual(code, 1)
         self.assertIn("no cable #9", out)
+
+
+class AddTests(CommandTests):
+    """`add` against a throwaway git remote, with the printer and the web faked."""
+
+    def setUp(self):
+        super().setUp()
+        base = Path(self.folder.name)
+        self.remote = base / "remote.git"
+        identity = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+                    "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+        patcher = mock.patch.dict(os.environ, identity)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        repo = base / "site-repo"
+        for command in (["init", "-q", "--bare", str(self.remote)], ["clone", "-q", str(self.remote), str(repo)]):
+            subprocess.run(["git", *command], check=True, capture_output=True)
+        (repo / "README").write_text("site")
+        for command in (["add", "."], ["commit", "-q", "-m", "init"], ["push", "-q", "origin", "HEAD"]):
+            subprocess.run(["git", "-C", str(repo), *command], check=True, capture_output=True)
+        self.data = base / "cabledata"
+        self.data.mkdir()
+        (self.data / "base-url").write_text("https://example.com/c")
+        self.config = {"printer": {"bluetooth": "AA:BB:CC:DD:EE:FF/2"}, "default_site": "main",
+                       "sites": {"main": {"data": str(self.data), "repo": str(repo), "dir": "cables/web"}}}
+        self.write_config()
+        original_url = render.BASE_URL
+        self.addCleanup(setattr, render, "BASE_URL", original_url)
+        self.printed = []
+        self.live = []
+        for target, replacement in (
+                ("cable_labeller.cli.check_printer", mock.Mock()),
+                ("cable_labeller.cli.cmd_print", lambda args: self.printed.append(args.number) or 0),
+                ("cable_labeller.publish.wait_until_live", self.live.append)):
+            patcher = mock.patch(target, replacement)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def write_config(self):
+        path = Path(self.folder.name) / "config.json"
+        path.write_text(json.dumps(self.config))
+        patcher = mock.patch.object(publish, "CONFIG_PATH", path)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def remote_commits(self):
+        return int(subprocess.run(["git", "--git-dir", str(self.remote), "rev-list", "--count", "HEAD"],
+                                  check=True, capture_output=True, text=True).stdout)
+
+    def test_dry_run_saves_nothing(self):
+        code, out = self.run_cli("add", "--dry-run", "--from", str(FIXTURE))
+        self.assertEqual(code, 0, out)
+        self.assertIn("dry run", out.lower())
+        self.assertFalse((self.data / "cables.json").exists())
+        self.assertEqual(self.remote_commits(), 1)
+        self.assertEqual((self.printed, self.live), ([], []))
+        cli.check_printer.assert_called_once()
+
+    def test_full_run_publishes_then_prints(self):
+        self.config["sites"]["main"]["deploy_workflow"] = "deploy.yml"
+        self.write_config()
+        with mock.patch.object(publish, "check_site"), mock.patch.object(publish, "wait_for_deploy") as deploy:
+            code, out = self.run_cli("add", "--yes", "--from", str(FIXTURE), "--info", "Brand=Acme")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(sorted(json.loads((self.data / "cables.json").read_text())), ["1"])
+        page = subprocess.run(["git", "--git-dir", str(self.remote), "show", "HEAD:cables/web/c/1/index.html"],
+                              check=True, capture_output=True, text=True).stdout
+        self.assertIn("Acme", page)
+        deploy.assert_called_once()
+        self.assertEqual(self.live, ["https://example.com/c/1/"])
+        self.assertEqual(self.printed, [1])
+
+    def test_site_that_deploys_by_hand_stops_before_printing(self):
+        code, out = self.run_cli("add", "--yes", "--from", str(FIXTURE))
+        self.assertEqual(code, 0, out)
+        self.assertIn("deploys by hand", out)
+        self.assertEqual((self.remote_commits(), self.printed, self.live), (2, [], []))
+
+    def test_printer_problem_stops_before_anything_is_saved(self):
+        cli.check_printer.side_effect = printer.PrinterError("printer reports: cover open")
+        code, out = self.run_cli("add", "--yes", "--from", str(FIXTURE))
+        self.assertEqual(code, 1)
+        self.assertIn("cover open", out)
+        self.assertFalse((self.data / "cables.json").exists())
+        self.assertEqual(self.remote_commits(), 1)
+
+    def test_missing_config_explains_itself(self):
+        with mock.patch.object(publish, "CONFIG_PATH", Path(self.folder.name) / "nope.json"):
+            code, out = self.run_cli("add", "--dry-run", "--from", str(FIXTURE))
+        self.assertEqual(code, 1)
+        self.assertIn("Create it like this", out)
 
 
 if __name__ == "__main__":

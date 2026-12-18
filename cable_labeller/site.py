@@ -17,13 +17,14 @@ body {{ font: 1.05rem/1.5 system-ui, sans-serif; max-width: 32rem; margin: 1.5re
 details {{ border-bottom: 1px solid #8884; }}
 summary {{ display: flex; justify-content: space-between; gap: 1rem; padding: .8rem 0; cursor: pointer; list-style: none; }}
 summary::-webkit-details-marker {{ display: none; }}
-summary span:first-child {{ font-weight: 600; }}
-summary span:first-child::after {{ content: " \\24D8"; font-weight: 400; opacity: .6; }}
-summary span:last-child {{ text-align: right; }}
+summary > span:first-child {{ font-weight: 600; }}
+summary > span:first-child::after {{ content: " \\24D8"; font-weight: 400; opacity: .6; }}
+summary > span:last-child {{ text-align: right; }}
 h2 {{ font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; opacity: .6; margin: 1.6rem 0 .2rem; }}
 figure {{ margin: .8rem 0; }}
 figure img {{ width: 100%; height: auto; border-radius: .4rem; }}
 figcaption {{ font-size: .9rem; opacity: .8; }}
+.tag {{ font-size: .65rem; font-weight: 400; text-transform: uppercase; letter-spacing: .05em; border: 1px solid #8886; border-radius: .7rem; padding: 0 .45rem; margin-left: .3rem; opacity: .8; vertical-align: .1em; }}
 .mono {{ font-family: ui-monospace, monospace; font-size: .9rem; word-break: break-all; }}
 details p {{ margin: 0 0 .9rem; font-size: .95rem; opacity: .85; }}
 @media (prefers-color-scheme: dark) {{ body {{ background: #111; color: #eee; }} }}
@@ -32,7 +33,7 @@ details p {{ margin: 0 0 .9rem; font-size: .95rem; opacity: .85; }}
 <p><strong>{title}</strong></p>
 <p><small>Tap a line to see what it means.</small></p>
 {rows}
-<p><small>Values come from a tester: what the cable's chip reports, or an estimate from its wiring when it has no chip. They are not measured performance.</small></p>
+<p><small>Values come from a tester: what the cable's chip reports, or an estimate from its wiring when it has no chip. They are not measured performance. Rows tagged <em>inferred</em> are worked out from the wiring and published USB rules, and rows under <em>Added by hand</em> were typed in by a person.</small></p>
 </html>
 """
 
@@ -61,9 +62,14 @@ HELP = {
                       "The speed and power on the label come from the tester's screen.",
     "Cable chip": "The identity the tester reads belongs to the adapter, not the cable, "
                   "so the vendor, product and chip words below describe the adapter.",
-    "Likely speed": "Worked out from which data wires the tester found, not measured. USB 2.0 wiring "
-                    "can't carry more than 480 Mbit/s. A USB-A plug tops out at 10 Gbit/s even when the "
-                    "cable has all its USB 3 wires.",
+    "Likely speed": "Worked out from which data wires the tester found. USB 2.0 wiring can't carry more "
+                    "than 480 Mbit/s. A cable with the USB 3 wires can do 5 Gbit/s (USB 3.2 Gen 1) or "
+                    "10 Gbit/s (Gen 2). Both use the same wires, so the tester can't tell them apart, and a "
+                    "USB-A plug can't go faster than 10 Gbit/s.",
+    "Likely power": "The USB Type-C rules require an A-to-C cable to tell the device on the C end to expect "
+                    "only default USB power: 5 V at 0.5 A from a USB 2.0 port or 0.9 A from a USB 3 port, so "
+                    "2.5 to 4.5 W. That is what the cable is designed to be offered, not what its wires could "
+                    "carry, and the tester reports no rating for A-to-C cables.",
     "Resistance vs cut-off": "The tester's manual says it only measures a cable whose power-line resistance "
                              "is below 1000 milliohms. This is the reading against that limit. It includes "
                              "the adapter and the USB-A plug, so it reads higher than the same cable tested "
@@ -175,8 +181,9 @@ DERIVED = [
                                       "full": "full USB 3 wiring (estimated)"}.get(c.get("wiring"), "partial wiring")),
     (_adapter, "Likely speed", lambda c, r: {
         "basic": "480 Mbit/s (USB 2.0)",
-        "full": "up to 10 Gbit/s (a USB-A plug can't go faster)"}.get(
+        "full": "5 to 10 Gbit/s (USB 3 wires; they don't show which)"}.get(
             c.get("wiring"), "unclear (some data wires missing or not found)")),
+    (_adapter, "Likely power", lambda c, r: "2.5 to 4.5 W (5 V, 0.5 to 0.9 A)"),
     (_adapter, "Power rating", lambda c, r: "not reported by the tester"),
     # a cable with an e-marker chip
     (_chip, "Speed (chip)", lambda c, r: c["speed"] or "unknown"),
@@ -225,6 +232,9 @@ MONO = {"Status word", "Wiring map", "ID header", "Certification word", "Product
         "Certification ID", "Alternate modes"}
 BY_HAND = "Written in by hand. The tester did not measure this."
 PHOTOS = "<photos>"
+# Rows worked out from the wiring and from published USB rules, not read from the cable or
+# measured. The page tags each one and starts its help text with the same warning.
+INFERRED = {"Data", "Likely speed", "Likely power", "Charging"}
 
 
 def photos_html(record):
@@ -268,7 +278,11 @@ def rows(record):
                 "E-marker chip (none)" if label == "E-marker chip" and value == "none" else label)
             help_text = HELP.get(key, "")
         css = ' class="mono"' if label in MONO and help_text != BY_HAND else ""
-        return (f"<details><summary><span>{escape(label)}</span><span{css}>{escape(str(value))}</span></summary>"
+        tag = ""
+        if label in INFERRED:
+            tag = ' <span class="tag">inferred</span>'
+            help_text = "Inferred, not measured. " + help_text
+        return (f"<details><summary><span>{escape(label)}{tag}</span><span{css}>{escape(str(value))}</span></summary>"
                 f"<p>{escape(help_text)}</p></details>")
     return "\n".join(item(*entry) for entry in items)
 

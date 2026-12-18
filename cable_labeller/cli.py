@@ -1,11 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Command line: read, watch, render, list, site."""
+"""Command line: read, watch, add, render, print, info, image, list, site."""
 import argparse
 import datetime
+import shutil
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
+from urllib.parse import urlsplit
 
-from . import decode, photos, printer, render, site, store, tester
+from . import decode, photos, printer, publish, render, site, store, tester
 
 SPEEDS = ["2.0", "5G", "10G", "20G", "40G", "80G"]
 
@@ -72,6 +76,7 @@ def keep(cable, args, number=None):
     number = store.put(record, number)
     print(f"cable #{number}: {describe(cable)}")
     write_images(number, record, args.style, args.open, args.caps)
+    return number
 
 
 def readings(args):
@@ -117,6 +122,35 @@ def cmd_render(args):
     return 0
 
 
+def open_printer(bluetooth=None):
+    """Bluetooth if asked for, else USB, else the Bluetooth address from the config file."""
+    if not bluetooth:
+        path = printer.usb_device()
+        if path:
+            return printer.UsbLink(path)
+        bluetooth = publish.printer_bluetooth()
+        if not bluetooth:
+            raise printer.PrinterError("printer not found on USB (is it powered and plugged in?), "
+                                       "and no Bluetooth address is set in the config file")
+        print(f"(no USB printer found; using Bluetooth {bluetooth})", flush=True)
+    address, _, channel = bluetooth.partition("/")
+    return printer.BluetoothLink(address, int(channel or 2))
+
+
+def check_printer(bluetooth=None):
+    """Raise unless the printer answers, has no error and has tape it knows."""
+    link = open_printer(bluetooth)
+    try:
+        state = printer.status(link)
+    finally:
+        link.close()
+    if state["errors"]:
+        raise printer.PrinterError("printer reports: " + ", ".join(state["errors"]))
+    if state["tape_mm"] not in printer.TAPE_PIXELS:
+        raise printer.PrinterError(f"unrecognised tape width {state['tape_mm']} mm")
+    print(f"==> Printer ready ({state['tape_mm']} mm tape)", flush=True)
+
+
 def cmd_print(args):
     from PIL import Image
     if args.image:
@@ -126,14 +160,7 @@ def cmd_print(args):
         image = render.label(args.number, record["title"], subtitle(args.number, record), args.style, args.caps)
     else:
         raise ValueError("give a cable number or --image FILE")
-    if args.bluetooth:
-        address, _, channel = args.bluetooth.partition("/")
-        link = printer.BluetoothLink(address, int(channel or 2))
-    else:
-        path = printer.usb_device()
-        if not path:
-            raise printer.PrinterError("printer not found on USB (is it powered and plugged in?)")
-        link = printer.UsbLink(path)
+    link = open_printer(args.bluetooth)
     try:
         if args.dry_run:
             state = printer.status(link)
@@ -148,17 +175,18 @@ def cmd_print(args):
     return 0
 
 
-def cmd_info(args):
-    record = store.get(args.number)
+def apply_info(number, items=(), remove=()):
+    """Add, replace or delete hand-written rows. Returns (rows, changed)."""
+    record = store.get(number)
     info = record.setdefault("info", [])
     changed = False
-    for label in args.remove or []:
+    for label in remove:
         kept = [row for row in info if row["label"].lower() != label.strip().lower()]
         if len(kept) == len(info):
-            raise KeyError(f"cable #{args.number} has no info row '{label}'")
+            raise KeyError(f"cable #{number} has no info row '{label}'")
         info[:] = kept
         changed = True
-    for pair in args.items:
+    for pair in items:
         label, equals, value = pair.partition("=")
         label, value = label.strip(), value.strip()
         if not equals or not label or not value:
@@ -173,7 +201,36 @@ def cmd_info(args):
             info.append({"label": label, "value": value})
         changed = True
     if changed:
-        store.put(record, args.number)
+        store.put(record, number)
+    return info, changed
+
+
+def apply_image(number, file=None, caption="", remove=None):
+    """Add a cleaned photo and/or delete one. Returns (photos, changed)."""
+    record = store.get(number)
+    images = record.setdefault("images", [])
+    changed = False
+    if remove:
+        kept = [item for item in images if item["file"] != remove]
+        if len(kept) == len(images):
+            raise KeyError(f"cable #{number} has no photo '{remove}'")
+        photos.remove(number, remove)
+        images[:] = kept
+        changed = True
+    if file:
+        caption = (caption or "").strip()
+        if len(caption) > 200:
+            raise ValueError("caption is longer than 200 characters")
+        name = photos.add(number, file, images)
+        images.append({"file": name, "caption": caption})
+        changed = True
+    if changed:
+        store.put(record, number)
+    return images, changed
+
+
+def cmd_info(args):
+    info, changed = apply_info(args.number, args.items, args.remove or [])
     print(f"cable #{args.number} hand-added rows:" if info else f"cable #{args.number} has no hand-added rows")
     for row in info:
         print(f"  {row['label']}: {row['value']}")
@@ -183,30 +240,102 @@ def cmd_info(args):
 
 
 def cmd_image(args):
-    record = store.get(args.number)
-    images = record.setdefault("images", [])
-    changed = False
-    if args.remove:
-        kept = [item for item in images if item["file"] != args.remove]
-        if len(kept) == len(images):
-            raise KeyError(f"cable #{args.number} has no photo '{args.remove}'")
-        photos.remove(args.number, args.remove)
-        images[:] = kept
-        changed = True
-    if args.file:
-        caption = (args.caption or "").strip()
-        if len(caption) > 200:
-            raise ValueError("caption is longer than 200 characters")
-        name = photos.add(args.number, args.file, images)
-        images.append({"file": name, "caption": caption})
-        changed = True
-    if changed:
-        store.put(record, args.number)
+    images, changed = apply_image(args.number, args.file, args.caption, args.remove)
     print(f"cable #{args.number} photos:" if images else f"cable #{args.number} has no photos")
     for item in images:
         print(f"  {item['file']}  {item['caption']}")
     if changed:
         print("Not published. Rebuild the pages with: cable-label site")
+    return 0
+
+
+def cmd_add(args):
+    """Read a cable, build and publish its page, wait until it is live, print its label."""
+    config = publish.load_config()
+    target = publish.site_config(config, args.site)
+    scratch = None
+    if args.dry_run:
+        # Work on a copy so a dry run never takes a cable number or changes a saved record.
+        scratch = Path(tempfile.mkdtemp(prefix="cable-dry-run-"))
+        if target["data"].exists():
+            shutil.copytree(target["data"], scratch / "data",
+                            ignore=shutil.ignore_patterns("site", "previews", "backups"))
+        store.DATA = scratch / "data"
+    else:
+        store.DATA = target["data"]
+    render.BASE_URL = render.configured_url()
+    print(f"==> Site: {target['name']} ({render.BASE_URL})" + ("  [dry run]" if args.dry_run else ""), flush=True)
+
+    # 1. Everything that can fail cheaply, before a cable is saved or anything is published.
+    publish.check_site(target)
+    printing = not args.no_print
+    if printing:
+        check_printer(args.bluetooth)
+
+    # 2. Read the cable (or use one already saved).
+    if args.skip_read is not None:
+        number = args.skip_read
+        store.get(number)
+    else:
+        if args.id is not None:
+            store.get(args.id)
+        number = None
+        source = readings(args)
+        try:
+            for cable in source:
+                number = keep(cable, args, args.id)
+                break
+        finally:
+            source.close()
+        if number is None:
+            raise ValueError("no cable was read")
+
+    # 3. Hand-written rows and photos.
+    if args.info or args.image:
+        apply_info(number, args.info or [])
+        for entry in args.image or []:
+            path, _, caption = entry.partition("|")
+            apply_image(number, path.strip(), caption)
+
+    record = store.get(number)
+    print(f"==> Cable #{number}: {record['title']}  ({describe(record['cable'])})", flush=True)
+
+    # 4. Build the pages.
+    built = store.DATA / "site"
+    pages = site.build(store.load(), built)
+    url = render.url_for(number) + "/"
+    if args.dry_run:
+        prefix = urlsplit(render.BASE_URL).path.strip("/")
+        print(f"==> Dry run: would publish {url} and print label #{number}.")
+        print(f"    page   {built / prefix / str(number) / 'index.html'}  ({len(pages)} files built)")
+        print(f"    label  {store.DATA / 'previews' / f'{number}-{args.style}.png'}")
+        print(f"    saved nothing; scratch copy in {scratch}")
+        return 0
+    if not args.yes:
+        if not sys.stdin.isatty():
+            raise ValueError("not a terminal: add --yes to publish without asking")
+        if input(f"Publish {url} and print the label? [Y/n] ").strip().lower().startswith("n"):
+            print(f"Stopped. The cable is saved; finish later with: cable-label add --skip-read {number}")
+            return 0
+
+    # 5. Publish, wait for the deploy, check the page really is up.
+    publish.copy_pages(target, built)
+    sha = publish.commit_and_push(target, number)
+    if sha:
+        if not target["workflow"]:
+            print(f"==> Pushed. This site deploys by hand, so {url} is NOT live yet.\n"
+                  f"    Deploy it, then finish with: cable-label add --site {target['name']} --skip-read {number}")
+            return 0
+        print("==> Pushed. Waiting for the deploy...", flush=True)
+        publish.wait_for_deploy(target, sha)
+    publish.wait_until_live(url)
+    print(f"==> Live: {url}", flush=True)
+
+    # 6. Print last, so a label never points at a page that is not there.
+    if printing:
+        cmd_print(argparse.Namespace(number=number, image=None, copies=1, dry_run=False,
+                                     bluetooth=args.bluetooth, style=args.style, caps=args.caps))
+    print(f"==> Done: cable #{number}")
     return 0
 
 
@@ -256,6 +385,20 @@ def main(argv=None):
     send.add_argument("--dry-run", action="store_true", help="check the printer, send nothing")
     send.add_argument("--bluetooth", metavar="ADDRESS[/CHANNEL]", help="use Bluetooth instead of USB")
     send.set_defaults(run=cmd_print)
+    add = commands.add_parser("add", parents=[look, source],
+                              help="read a cable, publish its page and print its label")
+    add.add_argument("--site", help="which site in the config file (default: its default_site)")
+    add.add_argument("--dry-run", action="store_true",
+                     help="check everything and build the page and label locally; publish and print nothing")
+    add.add_argument("--yes", action="store_true", help="publish without asking")
+    add.add_argument("--no-print", action="store_true", help="stop once the page is live")
+    add.add_argument("--skip-read", type=int, metavar="N", help="use saved cable N instead of reading one")
+    add.add_argument("--id", type=int, help="re-read an existing cable number")
+    add.add_argument("--info", action="append", metavar="LABEL=VALUE", help="add a hand-written row (repeatable)")
+    add.add_argument("--image", action="append", metavar="FILE[|CAPTION]", help="add a photo (repeatable)")
+    add.add_argument("--bluetooth", metavar="ADDRESS[/CHANNEL]", help="print over Bluetooth instead of USB")
+    add.set_defaults(run=cmd_add)
+
     info = commands.add_parser("info", help="add, change or remove hand-written rows on a cable's page")
     info.add_argument("number", type=int)
     info.add_argument("items", nargs="*", metavar="LABEL=VALUE", help="rows to add or replace")
@@ -275,6 +418,6 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         return args.run(args)
-    except (tester.TesterError, printer.PrinterError, KeyError, ValueError, OSError) as err:
+    except (tester.TesterError, printer.PrinterError, publish.PublishError, KeyError, ValueError, OSError) as err:
         print(f"cable-label: {err.args[0] if isinstance(err, KeyError) else err}", file=sys.stderr)
         return 1
