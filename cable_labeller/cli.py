@@ -2,6 +2,7 @@
 """Command line: read, watch, add, render, print, info, image, list, site."""
 import argparse
 import datetime
+import json
 import shutil
 import subprocess
 import sys
@@ -153,8 +154,98 @@ def check_printer(bluetooth=None):
     print(f"==> Printer ready ({state['tape_mm']} mm tape)", flush=True)
 
 
+MAX_STRIP_MM = 400  # longer batches are split into several jobs
+
+
+def use_site(name=None):
+    """Point the saved-cable store at a site's data folder, when a config file names one."""
+    config = publish.load_config(required=False)
+    if config.get("sites"):
+        target = publish.site_config(config, name)
+        store.DATA = target["data"]
+        render.BASE_URL = render.configured_url()
+
+
+def queue_path():
+    return store.DATA / "print-queue.json"
+
+
+def queued():
+    try:
+        return [int(n) for n in json.loads(queue_path().read_text())]
+    except FileNotFoundError:
+        return []
+
+
+def save_queue(numbers):
+    queue_path().parent.mkdir(parents=True, exist_ok=True)
+    queue_path().write_text(json.dumps(numbers))
+
+
+def enqueue(number):
+    numbers = queued()
+    if number not in numbers:
+        numbers.append(number)
+        save_queue(numbers)
+    return numbers
+
+
+def print_queued(args, numbers):
+    """Print saved cables' labels side by side; each job only wastes blank tape at its two ends."""
+    if not numbers:
+        print("nothing is queued")
+        return 0
+    faces = [render.label(n, store.get(n)["title"], subtitle(n, store.get(n)), "strip", args.caps) for n in numbers]
+    jobs, group = [], []
+    for number, face in zip(numbers, faces):
+        length = sum(f.width for _, f in group) + render.CUT_GAP * len(group) + face.width
+        if group and render.millimetres(length) > MAX_STRIP_MM:
+            jobs.append(group)
+            group = []
+        group.append((number, face))
+    jobs.append(group)
+    link = open_printer(args.bluetooth)
+    try:
+        for group in jobs:
+            strip = render.join([face for _, face in group])
+            labels = ", ".join(f"#{n}" for n, _ in group)
+            if args.dry_run:
+                state = printer.status(link)
+                print(f"printer ready={not state['errors']}; would print {labels} as one "
+                      f"{render.millimetres(strip.width):.0f} mm strip; nothing sent")
+                continue
+            state = printer.print_image(link, strip, 1)
+            print(f"printed {labels} as one {render.millimetres(strip.width):.0f} mm strip on {state['tape_mm']} mm tape;"
+                  " cut at the ticks", flush=True)
+            save_queue([n for n in queued() if n not in {n for n, _ in group}])
+    finally:
+        link.close()
+    return 0
+
+
+def cmd_queue(args):
+    use_site(args.site)
+    numbers = queued()
+    if args.clear:
+        save_queue([])
+        print("queue emptied")
+    elif args.numbers:
+        for number in args.numbers:
+            store.get(number)
+            numbers = enqueue(number)
+        print("queued: " + ", ".join(f"#{n}" for n in numbers))
+    elif args.print:
+        return print_queued(args, numbers)
+    else:
+        print("queued: " + (", ".join(f"#{n}" for n in numbers) if numbers else "nothing"))
+    return 0
+
+
 def cmd_print(args):
     from PIL import Image
+    if getattr(args, "queued", False):
+        use_site(getattr(args, "site", None))
+        return print_queued(args, queued())
     if args.image:
         image = Image.open(args.image).convert("1")
     elif args.number is not None:
@@ -270,7 +361,7 @@ def cmd_add(args):
 
     # 1. Everything that can fail cheaply, before a cable is saved or anything is published.
     publish.check_site(target)
-    printing = not args.no_print
+    printing = not args.no_print and not args.queue
     if printing:
         check_printer(args.bluetooth)
 
@@ -334,7 +425,10 @@ def cmd_add(args):
     print(f"==> Live: {url}", flush=True)
 
     # 6. Print last, so a label never points at a page that is not there.
-    if printing:
+    if args.queue:
+        waiting = enqueue(number)
+        print(f"==> Label queued ({len(waiting)} waiting). Print them together with: cable-label print --queued")
+    elif printing:
         cmd_print(argparse.Namespace(number=number, image=None, copies=1, dry_run=False,
                                      bluetooth=args.bluetooth, style=args.style, caps=args.caps))
     print(f"==> Done: cable #{number}")
@@ -383,6 +477,8 @@ def main(argv=None):
     send = commands.add_parser("print", parents=[look], help="print a saved cable's label")
     send.add_argument("number", type=int, nargs="?")
     send.add_argument("--image", help="print a 76 px tall PNG instead")
+    send.add_argument("--queued", action="store_true",
+                      help="print every queued label as one strip (saves the blank tape at each job's ends)")
     send.add_argument("--copies", type=int, default=1)
     send.add_argument("--dry-run", action="store_true", help="check the printer, send nothing")
     send.add_argument("--bluetooth", metavar="ADDRESS[/CHANNEL]", help="use Bluetooth instead of USB")
@@ -394,12 +490,23 @@ def main(argv=None):
                      help="check everything and build the page and label locally; publish and print nothing")
     add.add_argument("--yes", action="store_true", help="publish without asking")
     add.add_argument("--no-print", action="store_true", help="stop once the page is live")
+    add.add_argument("--queue", action="store_true",
+                     help="queue the label instead of printing it; print several at once with print --queued")
     add.add_argument("--skip-read", type=int, metavar="N", help="use saved cable N instead of reading one")
     add.add_argument("--id", type=int, help="re-read an existing cable number")
     add.add_argument("--info", action="append", metavar="LABEL=VALUE", help="add a hand-written row (repeatable)")
     add.add_argument("--image", action="append", metavar="FILE[|CAPTION]", help="add a photo (repeatable)")
     add.add_argument("--bluetooth", metavar="ADDRESS[/CHANNEL]", help="print over Bluetooth instead of USB")
     add.set_defaults(run=cmd_add)
+
+    queue = commands.add_parser("queue", parents=[look], help="show, add to, print or empty the label queue")
+    queue.add_argument("numbers", type=int, nargs="*", help="cable numbers to queue")
+    queue.add_argument("--site", help="which site in the config file (default: its default_site)")
+    queue.add_argument("--print", action="store_true", help="print the queue as one strip")
+    queue.add_argument("--clear", action="store_true")
+    queue.add_argument("--dry-run", action="store_true")
+    queue.add_argument("--bluetooth", metavar="ADDRESS[/CHANNEL]", help="use Bluetooth instead of USB")
+    queue.set_defaults(run=cmd_queue)
 
     info = commands.add_parser("info", help="add, change or remove hand-written rows on a cable's page")
     info.add_argument("number", type=int)

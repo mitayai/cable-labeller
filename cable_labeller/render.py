@@ -92,6 +92,26 @@ def label(number, title, subtitle, style="strip", caps=True):
     return image
 
 
+CUT_GAP = round(8 / 25.4 * DPI)  # blank between labels printed in one go
+
+
+def join(images, gap=CUT_GAP):
+    """Labels side by side on one strip, with a small tick at top and bottom of each gap to cut along."""
+    width = sum(image.width for image in images) + gap * (len(images) - 1)
+    strip = Image.new("1", (width, PRINT_HEIGHT), 1)
+    draw = ImageDraw.Draw(strip)
+    x = 0
+    for index, image in enumerate(images):
+        strip.paste(image, (x, 0))
+        x += image.width
+        if index < len(images) - 1:
+            middle = x + gap // 2
+            draw.line((middle, 0, middle, 5), fill=0)
+            draw.line((middle, PRINT_HEIGHT - 6, middle, PRINT_HEIGHT - 1), fill=0)
+            x += gap
+    return strip
+
+
 def preview(printed, scale=5):
     """Enlarged picture of the label on its tape, with fold guides left off."""
     margin = 16

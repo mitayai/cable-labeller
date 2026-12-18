@@ -335,6 +335,33 @@ class AddTests(CommandTests):
         self.assertIn("deploys by hand", out)
         self.assertEqual((self.remote_commits(), self.printed, self.live), (2, [], []))
 
+    def test_queue_flag_publishes_but_waits_to_print(self):
+        self.config["sites"]["main"]["deploy_workflow"] = "deploy.yml"
+        self.write_config()
+        with mock.patch.object(publish, "check_site"), mock.patch.object(publish, "wait_for_deploy"):
+            code, out = self.run_cli("add", "--yes", "--queue", "--from", str(FIXTURE))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.printed, [])
+        cli.check_printer.assert_not_called()
+        self.assertEqual(cli.queued(), [1])
+        self.assertEqual(self.live, ["https://example.com/c/1/"])
+
+    def test_queued_labels_print_as_one_strip_and_clear(self):
+        store.DATA = self.data  # the queue commands use the configured site's data folder
+        self.run_cli("watch", "--from", str(FIXTURE))
+        link = mock.Mock()
+        sent = []
+        with mock.patch.object(cli, "open_printer", return_value=link), \
+                mock.patch.object(printer, "print_image", side_effect=lambda l, image, copies: sent.append(image) or {"tape_mm": 12}):
+            self.assertEqual(self.run_cli("queue", "1", "2", "2")[0], 0)
+            self.assertEqual(cli.queued(), [1, 2])
+            code, out = self.run_cli("queue", "--print")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(sent), 1)
+        faces = [render.label(n, store.get(n)["title"], cli.subtitle(n, store.get(n)), "strip", True).width for n in (1, 2)]
+        self.assertEqual(sent[0].width, sum(faces) + render.CUT_GAP)
+        self.assertEqual(cli.queued(), [])
+
     def test_printer_problem_stops_before_anything_is_saved(self):
         cli.check_printer.side_effect = printer.PrinterError("printer reports: cover open")
         code, out = self.run_cli("add", "--yes", "--from", str(FIXTURE))

@@ -92,6 +92,22 @@ It needs a config file, `~/.config/cable-labeller/config.json` (or the path in
 - `printer.bluetooth`: used when no USB printer is found. Pair the printer once first.
 - Several sites can share one config; choose with `--site NAME`.
 
+### Printing several labels at once
+
+The printer leaves a stretch of blank tape (about 25 mm, estimated from one photo) before and after every
+print job, so a label printed alone wastes roughly 50 mm. Labels printed in one job share those two ends.
+
+```
+cable-label add --yes --queue     # read, publish and wait until live, but queue the label
+cable-label queue                 # show what is waiting
+cable-label print --queued        # print everything queued as one strip, then empty the queue
+```
+
+Labels on the strip are 8 mm apart, with a small tick at the top and bottom of each gap to cut along.
+Strips longer than 400 mm are split into several jobs. `queue N ...` adds saved cables by hand,
+`queue --clear` empties it, and `--dry-run` checks the printer without sending anything. The queue is
+saved next to the cable data, per site, so it survives between sessions.
+
 ### Hand-written rows and photos
 
 The tester cannot know a cable's brand or what its own screen showed. Add them at any time:
