@@ -119,6 +119,20 @@ Rows appear under "Added by hand" and say so when tapped, and photos in their ow
 are shrunk to 1200 px and re-saved without any metadata (phone photos carry location and device
 details). Check what is in the picture itself before publishing. A re-read keeps them.
 
+### Cables with no chip: the test guide
+
+A cable with no e-marker chip reports nothing, so its page can only say what its wires could carry. The
+site gets one shared page, `testing/` (for example `/c/testing/`), with a section each for data speed, video,
+Thunderbolt/USB4 and charging power, and a way to record what you find. Link to a section from any cable's
+page with a hand-written row whose value ends in `|LINK`:
+
+```
+cable-label info 8 "Test: video=How to test|../testing/#video"
+```
+
+Links may be relative (`../`, `./`, `/`) or `https://`. The guide is general advice written by hand and has
+not been checked against the USB or Thunderbolt specifications.
+
 ### A-to-C cables
 
 A cable plugged in through the tester's USB-A adapter is recognised automatically, because the

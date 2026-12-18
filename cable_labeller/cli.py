@@ -284,14 +284,23 @@ def apply_info(number, items=(), remove=()):
         label, value = label.strip(), value.strip()
         if not equals or not label or not value:
             raise ValueError(f"expected LABEL=VALUE, got {pair!r}")
+        link = None
+        if "|" in value:
+            value, _, link = value.rpartition("|")
+            value, link = value.strip(), link.strip()
+            if not value or not link.startswith(("../", "./", "/", "https://")) or link.startswith("//"):
+                raise ValueError(f"a link must follow the value as VALUE|../testing/ or VALUE|https://...: {pair[:60]!r}")
         if label[0] in "#<@" or len(label) > 40 or len(value) > 300:
             raise ValueError(f"label or value not allowed: {pair[:60]!r}")
         for row in info:
             if row["label"].lower() == label.lower():
                 row.update(label=label, value=value)
+                row.pop("link", None)
+                if link:
+                    row["link"] = link
                 break
         else:
-            info.append({"label": label, "value": value})
+            info.append({"label": label, "value": value, **({"link": link} if link else {})})
         changed = True
     if changed:
         store.put(record, number)

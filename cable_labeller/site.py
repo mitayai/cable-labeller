@@ -4,7 +4,7 @@ import shutil
 from html import escape
 from urllib.parse import urlsplit
 
-from . import decode, photos, render
+from . import decode, guide, photos, render
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -25,6 +25,7 @@ figure {{ margin: .8rem 0; }}
 figure img {{ width: 100%; height: auto; border-radius: .4rem; }}
 figcaption {{ font-size: .9rem; opacity: .8; }}
 .tag {{ font-size: .65rem; font-weight: 400; text-transform: uppercase; letter-spacing: .05em; border: 1px solid #8886; border-radius: .7rem; padding: 0 .45rem; margin-left: .3rem; opacity: .8; vertical-align: .1em; }}
+summary a {{ color: inherit; }}
 .mono {{ font-family: ui-monospace, monospace; font-size: .9rem; word-break: break-all; }}
 details p {{ margin: 0 0 .9rem; font-size: .95rem; opacity: .85; }}
 @media (prefers-color-scheme: dark) {{ body {{ background: #111; color: #eee; }} }}
@@ -117,8 +118,8 @@ INDEX = """<!doctype html>
 body {{ font: 1.05rem/1.5 system-ui, sans-serif; max-width: 32rem; margin: 1.5rem auto; padding: 0 1rem; }}
 ul {{ list-style: none; padding: 0; margin: 0; }}
 li {{ border-bottom: 1px solid #8884; }}
-a {{ display: flex; justify-content: space-between; gap: 1rem; padding: .8rem 0; color: inherit; text-decoration: none; }}
-a span:last-child {{ opacity: .7; white-space: nowrap; }}
+li a {{ display: flex; justify-content: space-between; gap: 1rem; padding: .8rem 0; color: inherit; text-decoration: none; }}
+li a span:last-child {{ opacity: .7; white-space: nowrap; }}
 @media (prefers-color-scheme: dark) {{ body {{ background: #111; color: #eee; }} }}
 </style>
 <h1>Cable inventory</h1>
@@ -126,6 +127,7 @@ a span:last-child {{ opacity: .7; white-space: nowrap; }}
 <ul>
 {items}
 </ul>
+<p><small><a href="{guide}">How to test a cable that has no chip</a></small></p>
 </html>
 """
 
@@ -136,7 +138,7 @@ def index(cables, prefix):
         f'<li><a href="{escape(prefix)}/{escape(number)}/"><span>#{escape(number)} · {escape(record["title"])}</span>'
         f'<span>{escape(record["tested"])}</span></a></li>'
         for number, record in sorted(cables.items(), key=lambda item: int(item[0])))
-    return INDEX.format(count=len(cables), items=items)
+    return INDEX.format(count=len(cables), items=items, guide=escape(prefix) + "/testing/")
 
 
 HAND_SLOT = "@hand"  # where hand-added rows and photos go among the derived rows
@@ -250,7 +252,7 @@ def hand_items(record):
     items = []
     if record.get("info"):
         items.append(("## Added by hand", ""))
-        items += [(row["label"], row["value"], BY_HAND) for row in record["info"]]
+        items += [(row["label"], row["value"], BY_HAND, row.get("link")) for row in record["info"]]
     if record.get("images"):
         items.append((PHOTOS, photos_html(record)))
     return items
@@ -267,7 +269,7 @@ def rows(record):
         else:
             items.append((label, value(cable, record)))
 
-    def item(label, value, help_text=None):
+    def item(label, value, help_text=None, link=None):
         if label == PHOTOS:
             return value
         if label.startswith("## "):
@@ -281,7 +283,10 @@ def rows(record):
         if label in INFERRED:
             tag = ' <span class="tag">inferred</span>'
             help_text = "Inferred, not measured. " + help_text
-        return (f"<details><summary><span>{escape(label)}{tag}</span><span{css}>{escape(str(value))}</span></summary>"
+        shown = escape(str(value))
+        if link:
+            shown = f'<a href="{escape(link)}">{shown}</a>'
+        return (f"<details><summary><span>{escape(label)}{tag}</span><span{css}>{shown}</span></summary>"
                 f"<p>{escape(help_text)}</p></details>")
     return "\n".join(item(*entry) for entry in items)
 
@@ -308,6 +313,10 @@ def build(cables, out):
                 (directory / "img").mkdir(exist_ok=True)
                 shutil.copyfile(source, directory / "img" / item["file"])
                 written.append(directory / "img" / item["file"])
+    for folder in dict.fromkeys((prefix, prefix.upper())):
+        (out / folder / "testing").mkdir(parents=True, exist_ok=True)
+        (out / folder / "testing" / "index.html").write_text(guide.page())
+        written.append(out / folder / "testing" / "index.html")
     home = out / "index.html"
     home.write_text(index(cables, "/" + prefix if prefix else ""))
     written.append(home)

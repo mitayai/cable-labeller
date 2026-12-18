@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from urllib.parse import urlsplit
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -361,6 +362,26 @@ class AddTests(CommandTests):
         faces = [render.label(n, store.get(n)["title"], cli.subtitle(n, store.get(n)), "strip", True).width for n in (1, 2)]
         self.assertEqual(sent[0].width, sum(faces) + render.CUT_GAP)
         self.assertEqual(cli.queued(), [])
+
+    def test_hand_row_links_and_the_test_guide_page(self):
+        self.run_cli("watch", "--from", str(FIXTURE))
+        code, out = self.run_cli("info", "1", "Test: video=How to test|../testing/#video")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(store.get(1)["info"][0]["link"], "../testing/#video")
+        for bad in ("X=how|javascript:alert(1)", "X=how|//evil.example/", "X=|../testing/"):
+            self.assertEqual(self.run_cli("info", "1", bad)[0], 1, bad)
+        built = store.DATA / "site"
+        site.build(store.load(), built)
+        prefix = urlsplit(render.BASE_URL).path.strip("/")
+        self.assertIn('<a href="../testing/#video">How to test</a>', (built / prefix / "1" / "index.html").read_text())
+        guide_page = (built / prefix / "testing" / "index.html").read_text()
+        self.assertIn('href="/"', guide_page)
+        self.assertIn(f'href="/{prefix}/testing/"', (built / "index.html").read_text())
+        self.assertNotIn("{{", guide_page)  # the CSS braces were un-doubled
+        for anchor in ("data-speed", "video", "thunderbolt", "charging"):
+            self.assertIn(f'id="{anchor}"', guide_page)
+        self.assertEqual(self.run_cli("info", "1", "Test: video=No link")[0], 0)
+        self.assertNotIn("link", store.get(1)["info"][0])
 
     def test_printer_problem_stops_before_anything_is_saved(self):
         cli.check_printer.side_effect = printer.PrinterError("printer reports: cover open")
