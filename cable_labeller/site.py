@@ -53,6 +53,11 @@ HELP = {
                           "No doesn't prove it can't carry video, only that it doesn't advertise it.",
     "Other modes listed": "Special modes the chip lists, such as DisplayPort or Thunderbolt. "
                           "None means ordinary data and charging.",
+    "Tested through": "A-to-C cables are plugged into the tester through its USB-A adapter. "
+                      "The speed and power on the label come from the tester's screen.",
+    "Cable chip": "The identity the tester reads belongs to the adapter, not the cable, "
+                  "so the vendor, product and chip words below describe the adapter.",
+    "Adapter's ID header": "The adapter chip's identity word. It is not the cable's.",
     "Vendor ID": "A four-character code registered to the cable's maker. "
                  "It's shown as reported and isn't looked up here.",
     "E-marker chip (none)": "This cable has no e-marker chip, so it reports no ratings. "
@@ -120,11 +125,21 @@ def index(cables, prefix):
     return INDEX.format(count=len(cables), items=items)
 
 
+ADAPTER_VENDOR = "CABE"  # the caberQU USB-A adapter's chip; not a cable maker
+
+
 def rows(record):
     cable = decode.decode(record["cable"]["raw"]) or record["cable"]
     yes_no = lambda flag: "yes" if flag else "no"
     items = [("Tested", record["tested"])]
-    if cable["emarker"]:
+    if cable["emarker"] and cable.get("vendor_id") == ADAPTER_VENDOR:
+        # The tester's own USB-A adapter has a chip, and its identity is what the tester reads
+        # when a USB-A end is plugged into it. None of it describes the cable.
+        items += [
+            ("Tested through", "tester's USB-A adapter (A-to-C cable)"),
+            ("Cable chip", "not readable through the adapter"),
+        ]
+    elif cable["emarker"]:
         items += [
             ("Speed (chip)", cable["speed"] or "unknown"),
             ("Power", f"{cable['watts']} W ({cable['volts']} V, {cable['amps']} A)"
@@ -164,7 +179,7 @@ def rows(record):
     ]
     if cable["emarker"]:
         items += [
-            ("ID header", cable["id_header"]),
+            ("Adapter's ID header" if cable.get("vendor_id") == ADAPTER_VENDOR else "ID header", cable["id_header"]),
             ("Certification word", cable["cert_stat"]),
             ("Product word", cable["product_vdo"]),
             ("Cable word 1", cable["vdo1"]),
