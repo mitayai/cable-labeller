@@ -42,7 +42,9 @@ REPO_URL = guide.REPO_URL
 TOOL_LINK = f'Made with <a href="{REPO_URL}">cable-labeller</a>, open source.'
 
 HELP = {
-    "Tested": "The date this cable was read with the tester.",
+    "Tested": "The date this cable was read with the tester (or, for a cable entered by hand, the date it was recorded).",
+    "Reading": "The tester could not read this cable, for example because it is too short to reach both of "
+               "the tester's ports. Everything about it on this page was written in by a person.",
     "Speed (chip)": "The fastest data speed the cable's chip says it supports, in gigabits per second. "
                     "Higher is faster for drives, docks and video. This is what the chip claims, not a speed test.",
     "Power": "The most power the cable is rated to carry: volts times amps. A cable rated lower than "
@@ -155,8 +157,16 @@ def _adapter(c):
     return bool(c.get("adapter"))
 
 
+def _manual(c):
+    return bool(c.get("manual"))
+
+
+def _tested(c):
+    return not c.get("manual")
+
+
 def _chipless(c):
-    return not c["emarker"] and not c.get("adapter")
+    return not c["emarker"] and not c.get("adapter") and not c.get("manual")
 
 
 def _any(c):
@@ -176,6 +186,8 @@ def _blank(c, r):
 # in HELP. Rows written by hand are not listed here; they come from the cable's record.
 DERIVED = [
     (_any, "Tested", lambda c, r: r["tested"]),
+    # entered by hand because the tester could not read the cable
+    (_manual, "Reading", lambda c, r: "none (entered by hand)"),
     # read through the tester's USB-A adapter (A-to-C cable)
     (_adapter, "Tested through", lambda c, r: "tester's USB-A adapter (A-to-C cable)"),
     (_adapter, "Cable chip", lambda c, r: "not readable through the adapter"),
@@ -217,18 +229,18 @@ DERIVED = [
     # rows and photos added by hand
     (_any, HAND_SLOT, None),
     # what the tester sent
-    (_any, "## Raw tester data", _blank),
-    (_any, "Status word", lambda c, r: c["status_hex"]),
-    (_any, "Wires lit", lambda c, r: f"{c['wires']} of 19"),
-    (_any, "Wiring map", lambda c, r: c["wire_bits"]),
-    (_any, "Resistance reading", lambda c, r: f"{c['resistance_raw']} (raw)"),
+    (_tested, "## Raw tester data", _blank),
+    (_tested, "Status word", lambda c, r: c["status_hex"]),
+    (_tested, "Wires lit", lambda c, r: f"{c['wires']} of 19"),
+    (_tested, "Wiring map", lambda c, r: c["wire_bits"]),
+    (_tested, "Resistance reading", lambda c, r: f"{c['resistance_raw']} (raw)"),
     (_chip, "ID header", lambda c, r: c["id_header"]),
     (_chip, "Certification word", lambda c, r: c["cert_stat"]),
     (_chip, "Product word", lambda c, r: c["product_vdo"]),
     (_chip, "Cable word 1", lambda c, r: c["vdo1"]),
     (_chip, "Cable word 2", lambda c, r: c["vdo2"]),
     (_chip, "Alternate modes", lambda c, r: ", ".join(f"{svid}:{mode}" for svid, mode in c["modes"]) or "none"),
-    (_any, "Raw record", lambda c, r: c["raw"]),
+    (_tested, "Raw record", lambda c, r: c["raw"]),
 ]
 
 MONO = {"Status word", "Wiring map", "ID header", "Certification word", "Product word",
@@ -262,7 +274,7 @@ def hand_items(record):
 
 
 def rows(record):
-    cable = decode.decode(record["cable"]["raw"]) or record["cable"]
+    cable = record["cable"] if record["cable"].get("manual") else decode.decode(record["cable"]["raw"]) or record["cable"]
     items = []
     for applies, label, value in DERIVED:
         if not applies(cable):

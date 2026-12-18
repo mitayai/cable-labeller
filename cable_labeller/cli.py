@@ -17,11 +17,15 @@ SPEEDS = ["2.0", "5G", "10G", "20G", "40G", "80G"]
 
 def current(cable):
     """A saved reading with every derived field, even if it was saved by an older version."""
+    if cable.get("manual"):
+        return cable
     return {**cable, **(decode.decode(cable["raw"]) or {})}
 
 
 def describe(cable):
     cable = current(cable)
+    if cable.get("manual"):
+        return "entered by hand; the tester did not read it"
     if cable.get("adapter"):
         kind = {"basic": "USB 2.0 wiring", "full": "full USB 3 wiring",
                 "power": "no data wires (charge only)"}
@@ -374,14 +378,17 @@ def cmd_add(args):
     if printing:
         check_printer(args.bluetooth)
 
-    # 2. Read the cable (or use one already saved).
-    if args.skip_read is not None:
-        number = args.skip_read
+    # 2. Read the cable (or use one already saved, or enter one that cannot be read).
+    if args.id is not None and args.skip_read is None:
+        store.get(args.id)
+    number = args.skip_read
+    if number is not None:
         store.get(number)
+    elif args.manual:
+        if not args.title:
+            raise ValueError("--manual needs --title, the main line of the label")
+        number = keep({"manual": True, "raw": "", "emarker": False, "adapter": False}, args, args.id)
     else:
-        if args.id is not None:
-            store.get(args.id)
-        number = None
         source = readings(args)
         try:
             for cable in source:
@@ -502,6 +509,8 @@ def main(argv=None):
     add.add_argument("--queue", action="store_true",
                      help="queue the label instead of printing it; print several at once with print --queued")
     add.add_argument("--skip-read", type=int, metavar="N", help="use saved cable N instead of reading one")
+    add.add_argument("--manual", action="store_true",
+                     help="no tester reading (a cable too short or odd to test): needs --title, add facts with --info")
     add.add_argument("--id", type=int, help="re-read an existing cable number")
     add.add_argument("--info", action="append", metavar="LABEL=VALUE", help="add a hand-written row (repeatable)")
     add.add_argument("--image", action="append", metavar="FILE[|CAPTION]", help="add a photo (repeatable)")

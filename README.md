@@ -133,6 +133,17 @@ cable-label info 8 "Test: video=How to test|../testing/#video"
 Links may be relative (`../`, `./`, `/`) or `https://`. The guide is general advice written by hand and has
 not been checked against the USB or Thunderbolt specifications.
 
+### Cables the tester cannot read
+
+A cable too short to reach both tester ports, or one the tester cannot use, can still get a page and a label:
+
+```
+cable-label add --manual --title "C→C · data OK" --info "Brand=Acme" --info "Length=About 20 cm" --yes --queue
+```
+
+`--title` is the label's main line. The page has no tester rows (no wiring, chip or raw data) and a "Reading:
+none (entered by hand)" row, and everything it says comes from your `--info` rows, marked as written by hand.
+
 ### A-to-C cables
 
 A cable plugged in through the tester's USB-A adapter is recognised automatically, because the

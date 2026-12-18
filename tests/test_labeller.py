@@ -386,6 +386,25 @@ class AddTests(CommandTests):
         self.assertEqual(self.run_cli("info", "1", "Test: video=No link")[0], 0)
         self.assertNotIn("link", store.get(1)["info"][0])
 
+    def test_manual_cable_is_recorded_without_a_reading(self):
+        self.config["sites"]["main"]["deploy_workflow"] = "deploy.yml"
+        self.write_config()
+        self.assertEqual(self.run_cli("add", "--manual", "--yes", "--queue")[0], 1)  # needs a title
+        with mock.patch.object(publish, "check_site"), mock.patch.object(publish, "wait_for_deploy"):
+            code, out = self.run_cli("add", "--manual", "--title", "C→C · short", "--yes", "--queue",
+                                     "--info", "Brand=Acme")
+        self.assertEqual(code, 0, out)
+        record = json.loads((self.data / "cables.json").read_text())["1"]
+        self.assertTrue(record["cable"]["manual"])
+        page = subprocess.run(["git", "--git-dir", str(self.remote), "show", "HEAD:cables/web/c/1/index.html"],
+                              check=True, capture_output=True, text=True).stdout
+        for wanted in ("Acme", "none (entered by hand)", "C→C · short"):
+            self.assertIn(wanted, page)
+        for unwanted in ("Raw tester data", "Status word", "E-marker chip", "Charging"):
+            self.assertNotIn(unwanted, page)
+        self.assertEqual(cli.queued(), [1])
+        self.assertEqual(self.run_cli("list")[0], 0)
+
     def test_printer_problem_stops_before_anything_is_saved(self):
         cli.check_printer.side_effect = printer.PrinterError("printer reports: cover open")
         code, out = self.run_cli("add", "--yes", "--from", str(FIXTURE))
