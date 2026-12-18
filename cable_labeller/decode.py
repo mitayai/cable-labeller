@@ -135,13 +135,17 @@ def decode(record):
 
 def data_rate(title_text):
     """The data rate for the small print, when the main line names USB 2.0 without one."""
-    return "480 Mbps" if "USB 2.0" in title_text else None
+    if "USB 2.0" in title_text:
+        return "480 Mbps"
+    return "5-10 Gbps" if "~USB 3" in title_text else None
 
 
 def title(cable):
     """Suggested main label line."""
     if cable.get("adapter"):
-        return {"basic": "A→C · ~USB 2.0", "full": "A→C · USB 3 wiring"}.get(
+        # No rating comes from the tester, so both parts are estimates (the "~"): the speed from the
+        # wiring, the power from the USB-C rule that an A-to-C cable only advertises default power.
+        return {"basic": "A→C · ~USB 2.0 · ~4.5W max", "full": "A→C · ~USB 3 · ~4.5W max"}.get(
             cable.get("wiring"), "A→C · partial wiring")
     if not cable["emarker"]:
         return {"basic": "~USB 2.0 · 60W max", "full": "Full wiring · 60W max"}.get(

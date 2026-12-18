@@ -189,8 +189,10 @@ class CommandTests(unittest.TestCase):
             self.assertIsNone(cable["watts"])
         self.assertEqual((usb2["wires"], usb2["wiring"]), (5, "basic"))
         self.assertEqual((usb3["wires"], usb3["wiring"]), (10, "full"))
-        self.assertEqual(decode.title(usb2), "A→C · ~USB 2.0")
-        self.assertEqual(decode.title(usb3), "A→C · USB 3 wiring")
+        self.assertEqual(decode.title(usb2), "A→C · ~USB 2.0 · ~4.5W max")
+        self.assertEqual(decode.title(usb3), "A→C · ~USB 3 · ~4.5W max")
+        self.assertEqual(decode.data_rate(decode.title(usb2)), "480 Mbps")
+        self.assertEqual(decode.data_rate(decode.title(usb3)), "5-10 Gbps")
         record = {"cable": usb2, "title": decode.title(usb2), "tested": "2026-01-01"}
         page = site.rows(record)
         self.assertIn("Tested through", page)
