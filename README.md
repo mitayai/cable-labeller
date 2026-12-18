@@ -141,6 +141,18 @@ A cable too short to reach both tester ports, or one the tester cannot use, can 
 cable-label add --manual --title "C→C · data OK" --info "Brand=Acme" --info "Length=About 20 cm" --yes --queue
 ```
 
+When all you have is what the maker says, let the tool do the inferring and mark it as such:
+
+```
+cable-label add --manual --yes --queue --brand Lauco --ends "C→C" \
+  --claim "power=100 W" --claim "speed=10 Gbit/s" \
+  --source "Maker's page|https://example.com/lauco" --source "Review|https://example.com/review"
+```
+
+This makes the title `Lauco C→C · 100W* · 10G*` and adds "* maker's claim" to the label's small print. The page gets an
+"Inferred from brand" row, a link per source, and a caveat that the sources may describe another model. You must
+give at least one `--source`, and `--claim` accepts `power` and `speed`. Nothing here is measured, and the page says so.
+
 `--title` is the label's main line. The page has no tester rows (no wiring, chip or raw data) and a "Reading:
 none (entered by hand)" row, and everything it says comes from your `--info` rows, marked as written by hand.
 

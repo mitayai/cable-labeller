@@ -3,6 +3,7 @@
 import argparse
 import datetime
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -274,6 +275,23 @@ def cmd_print(args):
     return 0
 
 
+def parse_info(pair):
+    """Check one LABEL=VALUE[|LINK] and split it. Raises before anything is saved."""
+    label, equals, value = pair.partition("=")
+    label, value = label.strip(), value.strip()
+    if not equals or not label or not value:
+        raise ValueError(f"expected LABEL=VALUE, got {pair!r}")
+    link = None
+    if "|" in value:
+        value, _, link = value.rpartition("|")
+        value, link = value.strip(), link.strip()
+        if not value or not link.startswith(("../", "./", "/", "https://")) or link.startswith("//"):
+            raise ValueError(f"a link must follow the value as VALUE|../testing/ or VALUE|https://...: {pair[:60]!r}")
+    if label[0] in "#<@" or len(label) > 40 or len(value) > 300:
+        raise ValueError(f"label or value not allowed: {pair[:60]!r}")
+    return label, value, link
+
+
 def apply_info(number, items=(), remove=()):
     """Add, replace or delete hand-written rows. Returns (rows, changed)."""
     record = store.get(number)
@@ -286,18 +304,7 @@ def apply_info(number, items=(), remove=()):
         info[:] = kept
         changed = True
     for pair in items:
-        label, equals, value = pair.partition("=")
-        label, value = label.strip(), value.strip()
-        if not equals or not label or not value:
-            raise ValueError(f"expected LABEL=VALUE, got {pair!r}")
-        link = None
-        if "|" in value:
-            value, _, link = value.rpartition("|")
-            value, link = value.strip(), link.strip()
-            if not value or not link.startswith(("../", "./", "/", "https://")) or link.startswith("//"):
-                raise ValueError(f"a link must follow the value as VALUE|../testing/ or VALUE|https://...: {pair[:60]!r}")
-        if label[0] in "#<@" or len(label) > 40 or len(value) > 300:
-            raise ValueError(f"label or value not allowed: {pair[:60]!r}")
+        label, value, link = parse_info(pair)
         for row in info:
             if row["label"].lower() == label.lower():
                 row.update(label=label, value=value)
@@ -357,6 +364,49 @@ def cmd_image(args):
     return 0
 
 
+CLAIM_KEYS = ("power", "speed")
+
+
+def short_figure(text):
+    """'100 W' -> '100W', '10 Gbit/s' or '10Gbps' -> '10G', '480 Mbit/s' -> '480M'. Anything else is kept as typed."""
+    match = re.fullmatch(r"\s*([\d.]+)\s*(w|g|gb|gbps|gbit/s|gbit|m|mb|mbps|mbit/s|mbit)\s*", text, re.I)
+    if not match:
+        return text.strip()
+    number, unit = match.group(1), match.group(2).lower()
+    return number + ("W" if unit == "w" else "G" if unit.startswith("g") else "M")
+
+
+def brand_claims(args):
+    """A hand-entered cable described by what its maker says: the label title (each claimed figure marked *)
+    and the page rows (what is inferred, where it comes from, and a caveat)."""
+    claims = {}
+    for entry in args.claim or []:
+        key, equals, value = entry.partition("=")
+        key, value = key.strip().lower(), value.strip()
+        if not equals or key not in CLAIM_KEYS or not value:
+            raise ValueError(f"expected --claim power=VALUE or speed=VALUE, got {entry!r}")
+        claims[key] = value
+    if not args.brand or not claims:
+        raise ValueError("--claim needs --brand and at least one of power=..., speed=...")
+    sources = []
+    for entry in args.source or []:
+        name, bar, url = entry.rpartition("|")
+        if not bar or not name.strip():
+            raise ValueError(f"expected --source 'NAME|https://...', got {entry!r}")
+        sources.append((name.strip(), url.strip()))
+    if not sources:
+        raise ValueError("--claim needs at least one --source 'NAME|https://...' so the page can link to it")
+    figures = [short_figure(claims[key]) + "*" for key in CLAIM_KEYS if key in claims]
+    title = " · ".join([f"{args.brand} {args.ends or ''}".strip(), *figures])
+    said = " and ".join(claims[key] for key in CLAIM_KEYS if key in claims)
+    rows = [f"Inferred from brand=Possibly {said}, if it matches {args.brand}'s claims. Not verified on this cable."]
+    rows += [f"Source {n}={name}|{url}" if len(sources) > 1 else f"Source={name}|{url}"
+             for n, (name, url) in enumerate(sources, 1)]
+    rows.append("Caveat=The sources may describe a different model, and may not cover this length or say "
+                "whether it has a chip.")
+    return title, rows
+
+
 def cmd_add(args):
     """Read a cable, build and publish its page, wait until it is live, print its label."""
     config = publish.load_config()
@@ -381,6 +431,14 @@ def cmd_add(args):
         check_printer(args.bluetooth)
 
     # 2. Read the cable (or use one already saved, or enter one that cannot be read).
+    if args.claim:
+        if not args.manual:
+            raise ValueError("--claim goes with --manual: it describes a cable the tester did not read")
+        claim_title, claim_rows = brand_claims(args)
+        args.title = args.title or claim_title
+        args.info = [*claim_rows, *(args.info or [])]
+    for pair in args.info or []:
+        parse_info(pair)  # reject a bad row now, before a cable number is used
     if args.id is not None and args.skip_read is None:
         store.get(args.id)
     number = args.skip_read
@@ -511,6 +569,12 @@ def main(argv=None):
     add.add_argument("--queue", action="store_true",
                      help="queue the label instead of printing it; print several at once with print --queued")
     add.add_argument("--skip-read", type=int, metavar="N", help="use saved cable N instead of reading one")
+    add.add_argument("--brand", help="with --claim: the maker's name, for the title and the page")
+    add.add_argument("--ends", metavar="C→C", help="with --claim: the connectors, for the title")
+    add.add_argument("--claim", action="append", metavar="power|speed=VALUE",
+                     help="what the maker says (repeatable, with --manual): marked * on the label, inferred on the page")
+    add.add_argument("--source", action="append", metavar="NAME|URL",
+                     help="where a claim comes from (repeatable); linked from the page")
     add.add_argument("--manual", action="store_true",
                      help="no tester reading (a cable too short or odd to test): needs --title, add facts with --info")
     add.add_argument("--id", type=int, help="re-read an existing cable number")

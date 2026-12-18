@@ -406,6 +406,33 @@ class AddTests(CommandTests):
         self.assertEqual(cli.queued(), [1])
         self.assertEqual(self.run_cli("list")[0], 0)
 
+    def test_brand_claims_make_a_starred_title_and_linked_rows(self):
+        self.assertEqual([cli.short_figure(t) for t in ("100 W", "10 Gbit/s", "10Gbps", "480 Mbit/s", "USB4")],
+                         ["100W", "10G", "10G", "480M", "USB4"])
+        self.config["sites"]["main"]["deploy_workflow"] = "deploy.yml"
+        self.write_config()
+        args = ["add", "--manual", "--yes", "--queue", "--brand", "Acme", "--ends", "C→C",
+                "--claim", "power=100 W", "--claim", "speed=10 Gbit/s",
+                "--source", "Maker page|https://example.com/acme", "--source", "Review|https://example.com/review"]
+        for bad in (["--brand", "Acme", "--claim", "power=1 W"],                       # no source
+                    ["--claim", "colour=red", "--source", "A|https://x.example/"],      # unknown key
+                    ["--claim", "power=1 W", "--source", "A|javascript:alert(1)", "--brand", "B"]):
+            self.assertEqual(self.run_cli("add", "--manual", "--yes", "--queue", *bad)[0], 1, bad)
+        self.assertFalse((self.data / "cables.json").exists())  # a rejected row saved nothing
+        self.assertEqual(self.run_cli("add", "--yes", "--queue", "--brand", "A", "--claim", "power=1 W",
+                                      "--source", "A|https://x.example/")[0], 1)  # needs --manual
+        with mock.patch.object(publish, "check_site"), mock.patch.object(publish, "wait_for_deploy"):
+            code, out = self.run_cli(*args)
+        self.assertEqual(code, 0, out)
+        record = json.loads((self.data / "cables.json").read_text())["1"]
+        self.assertEqual(record["title"], "Acme C→C · 100W* · 10G*")
+        self.assertEqual(cli.subtitle(1, record), "* maker's claim · #1")
+        page = subprocess.run(["git", "--git-dir", str(self.remote), "show", "HEAD:cables/web/c/1/index.html"],
+                              check=True, capture_output=True, text=True).stdout
+        for wanted in ("Inferred from brand", "Possibly 100 W and 10 Gbit/s", 'href="https://example.com/acme"',
+                       'href="https://example.com/review"', "Caveat"):
+            self.assertIn(wanted, page)
+
     def test_printer_problem_stops_before_anything_is_saved(self):
         cli.check_printer.side_effect = printer.PrinterError("printer reports: cover open")
         code, out = self.run_cli("add", "--yes", "--from", str(FIXTURE))
