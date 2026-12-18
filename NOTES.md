@@ -79,9 +79,10 @@ Captured 2026-12-18:
 - Only the status word and the resistance describe the cable. The same dual cable lit 14 wires
   tested C to C and 10 through the adapter, because a USB-A plug has fewer contacts. A USB 2.0
   A-to-C cable lit 5. Which bit is which wire is still unknown.
-- The manual says the tester measures only cables with a Vbus resistance below 1000 milliohms. The
-  resistance readings are plausibly milliohms, and through the adapter they include the adapter and
-  the USB-A plug. The same cable read 345, 337 and 337 on rescans.
+- The manual says the tester measures only cables with a Vbus resistance below 1000 milliohms, but
+  raw readings through the adapter went well past 1000 (2166 and 1379 on two cables), so the raw
+  unit is not confirmed as milliohms. The same cable read 345, 337 and 337 on rescans. A 2-wire
+  cable read 915 to 921 and another 1379.
 - The tester's own screen showed 0.48 Gbit/s and 10 W for the USB 2.0 A-to-C cable. The 10 W is not
   in the data. The Type-C rules give an A-to-C cable default power (5 V, 0.5 to 0.9 A), so the pages
   say 2.5 to 4.5 W and tag it as inferred. The health percentage is also not sent over Bluetooth.

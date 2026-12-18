@@ -203,7 +203,6 @@ class CommandTests(unittest.TestCase):
         self.assertIn("Tested through", page)
         self.assertNotIn("Vendor ID", page)
         self.assertIn("480 Mbit/s (USB 2.0)", page)
-        self.assertIn("345 of 1000", page)
         full_page = site.rows({**record, "cable": usb3})
         self.assertIn("5 to 10 Gbit/s", full_page)
         self.assertIn("2.5 to 4.5 W", page)

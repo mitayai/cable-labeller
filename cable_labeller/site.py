@@ -71,10 +71,6 @@ HELP = {
                     "only default USB power: 5 V at 0.5 A from a USB 2.0 port or 0.9 A from a USB 3 port, so "
                     "2.5 to 4.5 W. That is what the cable is designed to be offered, not what its wires could "
                     "carry, and the tester reports no rating for A-to-C cables.",
-    "Resistance vs cut-off": "The tester's manual says it only measures a cable whose power-line resistance "
-                             "is below 1000 milliohms. This is the reading against that limit. It includes "
-                             "the adapter and the USB-A plug, so it reads higher than the same cable tested "
-                             "USB-C to USB-C. Lower is better.",
     "Power rating": "A-to-C readings carry no power rating, so any wattage on the label comes from the tester's screen.",
     "Vendor ID": "A four-character code registered to the cable's maker. "
                  "It's shown as reported and isn't looked up here.",
@@ -221,7 +217,6 @@ DERIVED = [
     (_any, "Wires lit", lambda c, r: f"{c['wires']} of 19"),
     (_any, "Wiring map", lambda c, r: c["wire_bits"]),
     (_any, "Resistance reading", lambda c, r: f"{c['resistance_raw']} (raw)"),
-    (_adapter, "Resistance vs cut-off", lambda c, r: f"{c['resistance_raw']} of 1000 (adapter included)"),
     (_chip, "ID header", lambda c, r: c["id_header"]),
     (_chip, "Certification word", lambda c, r: c["cert_stat"]),
     (_chip, "Product word", lambda c, r: c["product_vdo"]),
