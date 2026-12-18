@@ -17,6 +17,10 @@ def current(cable):
 
 def describe(cable):
     cable = current(cable)
+    if cable.get("adapter"):
+        kind = {"basic": "USB 2.0 wiring", "full": "full USB 3 wiring"}
+        return (f"read through the USB-A adapter; {kind.get(cable.get('wiring'), 'partial wiring')} "
+                f"(estimated), {cable['wires']} wires; the tester gives no power rating")
     if not cable["emarker"]:
         kind = {"basic": "basic wiring (USB 2.0 class, estimated)", "full": "full wiring, speed unknown"}
         return f"no e-marker chip; {kind.get(cable.get('wiring'), 'partial wiring')}, {cable['wires']} wires, 60 W max"

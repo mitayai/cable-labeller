@@ -170,6 +170,30 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(cli.subtitle(2, record), "480 Mbps · #2 · 2026-01-01")
         self.assertEqual(cli.subtitle(2, {"title": measured, "tested": "2026-01-01"}), "#2 · 2026-01-01")
 
+    def test_adapter_readings_drop_the_adapters_identity(self):
+        from cable_labeller import decode
+        tail = ",".join(["00000000", "0000"] * 6 + ["00000000"])
+        words = "2820CABE,00000000,{product},FF080000,00000000,0000"
+        alone = decode.decode(f"00000000,0000,{words.format(product='00000000')},{tail}")
+        self.assertIsNone(alone)                      # adapter with no cable is not a reading
+        usb2 = decode.decode(f"00011809,0159,{words.format(product='FFFF0000')},{tail}")   # 5 wires
+        usb3 = decode.decode(f"00017C0F,0138,{words.format(product='FFFF0000')},{tail}")   # 10 wires
+        for cable in (usb2, usb3):
+            self.assertTrue(cable["adapter"])
+            self.assertFalse(cable["emarker"])
+            self.assertIsNone(cable["vendor_id"])
+            self.assertIsNone(cable["speed"])
+            self.assertIsNone(cable["watts"])
+        self.assertEqual((usb2["wires"], usb2["wiring"]), (5, "basic"))
+        self.assertEqual((usb3["wires"], usb3["wiring"]), (10, "full"))
+        self.assertEqual(decode.title(usb2), "A→C · ~USB 2.0")
+        self.assertEqual(decode.title(usb3), "A→C · USB 3 wiring")
+        record = {"cable": usb2, "title": decode.title(usb2), "tested": "2026-01-01"}
+        page = site.rows(record)
+        self.assertIn("Tested through", page)
+        self.assertNotIn("Vendor ID", page)
+        self.assertNotIn("CABE", page.replace(usb2["raw"], ""))
+
     def test_unknown_number(self):
         code, out = self.run_cli("render", "9")
         self.assertEqual(code, 1)

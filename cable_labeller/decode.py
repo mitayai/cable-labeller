@@ -27,17 +27,29 @@ BASIC_MAX_WIRES = 7
 FULL_MIN_WIRES = 12
 CHIPLESS_LIMIT_WATTS = 60
 
+# The tester's USB-A adapter reports its own fixed identity, with or without a cable on
+# it: this ID header (vendor code CABE) and cable word 1. None of it describes the cable
+# under test. Only the status word and resistance do. A USB-A plug has far fewer contacts
+# than a USB-C one, so the wire counts are lower: 5 lit for a USB 2.0 cable and 10 for a
+# full-featured USB 3 cable (one capture of each; an estimate).
+ADAPTER_ID_HEADER = 0x2820CABE
+ADAPTER_VDO1 = 0xFF080000
+ADAPTER_BASIC_MAX_WIRES = 7
+ADAPTER_FULL_MIN_WIRES = 9
+
 
 def wire_count(status):
     return bin(status & WIRE_BITS).count("1")
 
 
-def wiring(status):
-    """'basic', 'full' or 'partial' for a cable with no chip."""
+def wiring(status, adapter=False):
+    """'basic', 'full' or 'partial' for a cable with no chip, or one read through the adapter."""
     count = wire_count(status)
-    if count <= BASIC_MAX_WIRES:
+    basic_max, full_min = ((ADAPTER_BASIC_MAX_WIRES, ADAPTER_FULL_MIN_WIRES) if adapter
+                           else (BASIC_MAX_WIRES, FULL_MIN_WIRES))
+    if count <= basic_max:
         return "basic"
-    return "full" if count >= FULL_MIN_WIRES else "partial"
+    return "full" if count >= full_min else "partial"
 
 
 def bits(value, high, low):
@@ -53,13 +65,17 @@ def decode(record):
     if not any(values):
         return None
     status, resistance, id_header, cert_stat, product, vdo1, vdo2 = values[:7]
+    adapter = id_header == ADAPTER_ID_HEADER and vdo1 == ADAPTER_VDO1
+    if adapter and not status:
+        return None  # the adapter alone, with no cable on it
     pairs = zip(values[7::2], values[8::2])
     svids = [svid for svid, _mode in pairs if svid]
     cable = {
         "raw": record.strip(),
         "status": status,
         "resistance_raw": resistance,
-        "emarker": bool(id_header),
+        "emarker": bool(id_header) and not adapter,
+        "adapter": adapter,
         "vendor_id": None,
         "speed": None,
         "watts": None,
@@ -72,7 +88,7 @@ def decode(record):
         "epr": False,
         "svids": [f"{svid:04X}" for svid in svids],
         "wires": wire_count(status),
-        "wiring": wiring(status),
+        "wiring": wiring(status, adapter),
         "limit_watts": None,
         # Everything the tester sent, as it came (8 hex digits per 32-bit value).
         "status_hex": f"{status:08X}",
@@ -84,6 +100,8 @@ def decode(record):
         "vdo2": f"{vdo2:08X}",
         "modes": [(f"{svid:04X}", f"{mode:08X}") for svid, mode in zip(values[7::2], values[8::2]) if svid],
     }
+    if adapter:
+        return cable  # its chip words are the adapter's, so nothing else is decoded
     if not id_header:
         cable["limit_watts"] = CHIPLESS_LIMIT_WATTS
         return cable
@@ -122,6 +140,9 @@ def data_rate(title_text):
 
 def title(cable):
     """Suggested main label line."""
+    if cable.get("adapter"):
+        return {"basic": "A→C · ~USB 2.0", "full": "A→C · USB 3 wiring"}.get(
+            cable.get("wiring"), "A→C · partial wiring")
     if not cable["emarker"]:
         return {"basic": "~USB 2.0 · 60W max", "full": "Full wiring · 60W max"}.get(
             cable.get("wiring"), "No e-marker")
