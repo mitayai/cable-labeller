@@ -64,8 +64,8 @@ def qr_image(text):
 def panel(number, title, subtitle, caps=True):
     """QR code followed by two lines of text."""
     code = qr_image(qr_text(number, caps))
-    big = ImageFont.truetype(FONT_BOLD, 34)
-    small = ImageFont.truetype(FONT_PLAIN, 22)
+    big = ImageFont.truetype(FONT_BOLD, 28)
+    small = ImageFont.truetype(FONT_PLAIN, 19)
     text_width = int(max(big.getlength(title), small.getlength(subtitle))) + 2
     width = QR_PADDING + code.width + QR_PADDING + text_width + QR_PADDING
     image = Image.new("1", (width, PRINT_HEIGHT), 1)

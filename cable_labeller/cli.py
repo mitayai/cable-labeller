@@ -22,7 +22,8 @@ def current(cable):
 def describe(cable):
     cable = current(cable)
     if cable.get("adapter"):
-        kind = {"basic": "USB 2.0 wiring", "full": "full USB 3 wiring"}
+        kind = {"basic": "USB 2.0 wiring", "full": "full USB 3 wiring",
+                "power": "no data wires (charge only)"}
         return (f"read through the USB-A adapter; {kind.get(cable.get('wiring'), 'partial wiring')} "
                 f"(estimated), {cable['wires']} wires; the tester gives no power rating")
     if not cable["emarker"]:
@@ -46,7 +47,8 @@ def label_title(cable, args):
 
 def subtitle(number, record):
     rate = decode.data_rate(record["title"])
-    return " · ".join(part for part in (rate, f"#{number}", record["tested"]) if part)
+    # No date: it is on the page, and the label is as long as its widest line, so every character costs tape.
+    return " · ".join(part for part in (rate, f"#{number}") if part)
 
 
 def write_images(number, record, style, show, caps):

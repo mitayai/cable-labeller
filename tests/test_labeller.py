@@ -170,8 +170,8 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(measured, "USB 5G · 60W max")
         # the data rate goes in the small print, and only for USB 2.0
         record = {"title": decode.title(plain), "tested": "2026-01-01"}
-        self.assertEqual(cli.subtitle(2, record), "480 Mbps · #2 · 2026-01-01")
-        self.assertEqual(cli.subtitle(2, {"title": measured, "tested": "2026-01-01"}), "#2 · 2026-01-01")
+        self.assertEqual(cli.subtitle(2, record), "480 Mbps · #2")
+        self.assertEqual(cli.subtitle(2, {"title": measured, "tested": "2026-01-01"}), "#2")
 
     def test_adapter_readings_drop_the_adapters_identity(self):
         from cable_labeller import decode
@@ -187,10 +187,15 @@ class CommandTests(unittest.TestCase):
             self.assertIsNone(cable["vendor_id"])
             self.assertIsNone(cable["speed"])
             self.assertIsNone(cable["watts"])
+        charge = decode.decode(f"00010008,0393,{words.format(product='FFFF0000')},{tail}")   # 2 wires
+        self.assertEqual((charge["wires"], charge["wiring"]), (2, "power"))
+        self.assertEqual(decode.title(charge), "A→C · charge only · ~4.5W")
+        self.assertEqual(decode.data_rate(decode.title(charge)), "no data")
+        self.assertIn("none (no data wires found)", site.rows({"cable": charge, "title": "x", "tested": "2026-01-01"}))
         self.assertEqual((usb2["wires"], usb2["wiring"]), (5, "basic"))
         self.assertEqual((usb3["wires"], usb3["wiring"]), (10, "full"))
-        self.assertEqual(decode.title(usb2), "A→C · ~USB 2.0 · ~4.5W max")
-        self.assertEqual(decode.title(usb3), "A→C · ~USB 3 · ~4.5W max")
+        self.assertEqual(decode.title(usb2), "A→C · ~USB 2.0 · ~4.5W")
+        self.assertEqual(decode.title(usb3), "A→C · ~USB 3 · ~4.5W")
         self.assertEqual(decode.data_rate(decode.title(usb2)), "480 Mbps")
         self.assertEqual(decode.data_rate(decode.title(usb3)), "5-10 Gbps")
         record = {"cable": usb2, "title": decode.title(usb2), "tested": "2026-01-01"}

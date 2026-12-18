@@ -34,6 +34,7 @@ CHIPLESS_LIMIT_WATTS = 60
 # full-featured USB 3 cable (one capture of each; an estimate).
 ADAPTER_ID_HEADER = 0x2820CABE
 ADAPTER_VDO1 = 0xFF080000
+ADAPTER_POWER_ONLY_MAX_WIRES = 3  # too few wires to include a data pair (one cable, whose screen read 0 Gbit/s)
 ADAPTER_BASIC_MAX_WIRES = 7
 ADAPTER_FULL_MIN_WIRES = 9
 
@@ -45,6 +46,8 @@ def wire_count(status):
 def wiring(status, adapter=False):
     """'basic', 'full' or 'partial' for a cable with no chip, or one read through the adapter."""
     count = wire_count(status)
+    if adapter and count <= ADAPTER_POWER_ONLY_MAX_WIRES:
+        return "power"
     basic_max, full_min = ((ADAPTER_BASIC_MAX_WIRES, ADAPTER_FULL_MIN_WIRES) if adapter
                            else (BASIC_MAX_WIRES, FULL_MIN_WIRES))
     if count <= basic_max:
@@ -135,6 +138,8 @@ def decode(record):
 
 def data_rate(title_text):
     """The data rate for the small print, when the main line names USB 2.0 without one."""
+    if "charge only" in title_text:
+        return "no data"
     if "USB 2.0" in title_text:
         return "480 Mbps"
     return "5-10 Gbps" if "~USB 3" in title_text else None
@@ -145,7 +150,8 @@ def title(cable):
     if cable.get("adapter"):
         # No rating comes from the tester, so both parts are estimates (the "~"): the speed from the
         # wiring, the power from the USB-C rule that an A-to-C cable only advertises default power.
-        return {"basic": "A→C · ~USB 2.0 · ~4.5W max", "full": "A→C · ~USB 3 · ~4.5W max"}.get(
+        return {"basic": "A→C · ~USB 2.0 · ~4.5W", "full": "A→C · ~USB 3 · ~4.5W",
+                "power": "A→C · charge only · ~4.5W"}.get(
             cable.get("wiring"), "A→C · partial wiring")
     if not cable["emarker"]:
         return {"basic": "~USB 2.0 · 60W max", "full": "Full wiring · 60W max"}.get(

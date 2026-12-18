@@ -62,7 +62,8 @@ HELP = {
                       "The speed and power on the label come from the tester's screen.",
     "Cable chip": "The identity the tester reads belongs to the adapter, not the cable, "
                   "so the vendor, product and chip words below describe the adapter.",
-    "Likely speed": "Worked out from which data wires the tester found. USB 2.0 wiring can't carry more "
+    "Likely speed": "Worked out from which data wires the tester found. With only two or three wires "
+                    "there is no data pair at all, so the cable can only charge. USB 2.0 wiring can't carry more "
                     "than 480 Mbit/s. A cable with the USB 3 wires can do 5 Gbit/s (USB 3.2 Gen 1) or "
                     "10 Gbit/s (Gen 2). Both use the same wires, so the tester can't tell them apart, and a "
                     "USB-A plug can't go faster than 10 Gbit/s.",
@@ -178,10 +179,13 @@ DERIVED = [
     (_adapter, "Tested through", lambda c, r: "tester's USB-A adapter (A-to-C cable)"),
     (_adapter, "Cable chip", lambda c, r: "not readable through the adapter"),
     (_adapter, "Data", lambda c, r: {"basic": "USB 2.0 wiring (estimated)",
-                                      "full": "full USB 3 wiring (estimated)"}.get(c.get("wiring"), "partial wiring")),
+                                      "full": "full USB 3 wiring (estimated)",
+                                      "power": "no data wires found (charge only, estimated)"}.get(
+                                          c.get("wiring"), "partial wiring")),
     (_adapter, "Likely speed", lambda c, r: {
         "basic": "480 Mbit/s (USB 2.0)",
-        "full": "5 to 10 Gbit/s (USB 3 wires; they don't show which)"}.get(
+        "full": "5 to 10 Gbit/s (USB 3 wires; they don't show which)",
+        "power": "none (no data wires found)"}.get(
             c.get("wiring"), "unclear (some data wires missing or not found)")),
     (_adapter, "Likely power", lambda c, r: "2.5 to 4.5 W (5 V, 0.5 to 0.9 A)"),
     (_adapter, "Power rating", lambda c, r: "not reported by the tester"),
