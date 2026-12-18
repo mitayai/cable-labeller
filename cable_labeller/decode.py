@@ -154,7 +154,7 @@ def title(cable):
                 "power": "A→C · charge only · ~4.5W"}.get(
             cable.get("wiring"), "A→C · partial wiring")
     if not cable["emarker"]:
-        return {"basic": "~USB 2.0 · 60W max", "full": "Full wiring · 60W max"}.get(
+        return {"basic": "~USB 2.0 · 60W max", "full": "~USB 3 · 60W max"}.get(
             cable.get("wiring"), "No e-marker")
     limit = cable.get("limit_watts")
     parts = [cable["speed"],

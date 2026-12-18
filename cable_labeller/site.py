@@ -85,8 +85,8 @@ HELP = {
     "Charging": "Without a chip the USB-C rules cap a cable at 3 A, which is 60 W at 20 V. "
                 "That covers phones and most laptops.",
     "Data": "Estimated from how many wires the tester found connected. A cable with only a few "
-            "wires is USB 2.0 class, at most 480 Mbps. Full wiring means it could carry faster "
-            "data, but without a chip the speed can't be told.",
+            "wires is USB 2.0 class, at most 480 Mbps. Full wiring means the USB 3 wires are there, "
+            "so it could carry 5 or 10 Gbit/s, but without a chip the speed can't be told.",
     "Wires lit": "How many of the cable's 19 internal wire connections the tester found. "
                  "Full-featured cables show 14 or 15. Basic charge cables show about 5. "
                  "The row of 1s and 0s is the same information, one digit per connection.",
@@ -225,7 +225,10 @@ DERIVED = [
     (_chipless, "E-marker chip", lambda c, r: "none"),
     (_chipless, "Charging", lambda c, r: f"up to {decode.CHIPLESS_LIMIT_WATTS} W (limit without a chip)"),
     (_chipless, "Data", lambda c, r: {"basic": "USB 2.0 class (estimated)",
-                                       "full": "unknown (full wiring)"}.get(c.get("wiring"), "unknown")),
+                                       "full": "USB 3 wiring (estimated)"}.get(c.get("wiring"), "unknown")),
+    (_chipless, "Likely speed", lambda c, r: {"basic": "480 Mbit/s (USB 2.0)",
+                                               "full": "5 to 10 Gbit/s (USB 3 wires; they don't show which)"}.get(
+                                                   c.get("wiring"), "unclear")),
     # rows and photos added by hand
     (_any, HAND_SLOT, None),
     # what the tester sent

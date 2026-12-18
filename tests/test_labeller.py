@@ -165,13 +165,14 @@ class CommandTests(unittest.TestCase):
         self.assertEqual((plain["wires"], plain["wiring"]), (5, "basic"))
         self.assertEqual((full["wires"], full["wiring"]), (15, "full"))
         self.assertEqual(decode.title(plain), "~USB 2.0 · 60W max")
-        self.assertEqual(decode.title(full), "Full wiring · 60W max")
+        self.assertEqual(decode.title(full), "~USB 3 · 60W max")
         # a speed the user measured is kept, with the power limit
         measured = decode.title({**plain, "emarker": True, "speed": "USB 5G"})
         self.assertEqual(measured, "USB 5G · 60W max")
         # the data rate goes in the small print, and only for USB 2.0
         record = {"title": decode.title(plain), "tested": "2026-01-01"}
         self.assertEqual(cli.subtitle(2, record), "480 Mbps · #2")
+        self.assertEqual(cli.subtitle(2, {"title": decode.title(full), "tested": "2026-01-01"}), "5-10 Gbps · #2")
         self.assertEqual(cli.subtitle(2, {"title": measured, "tested": "2026-01-01"}), "#2")
         self.assertEqual(cli.subtitle(9, {"title": "Lauco C→C · 100W* · 10G*"}), "* maker's claim · #9")
 

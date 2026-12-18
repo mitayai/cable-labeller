@@ -33,7 +33,7 @@ def describe(cable):
         return (f"read through the USB-A adapter; {kind.get(cable.get('wiring'), 'partial wiring')} "
                 f"(estimated), {cable['wires']} wires; the tester gives no power rating")
     if not cable["emarker"]:
-        kind = {"basic": "basic wiring (USB 2.0 class, estimated)", "full": "full wiring, speed unknown"}
+        kind = {"basic": "basic wiring (USB 2.0 class, estimated)", "full": "full wiring (USB 3 wires, estimated)"}
         return f"no e-marker chip; {kind.get(cable.get('wiring'), 'partial wiring')}, {cable['wires']} wires, 60 W max"
     parts = [cable["speed"], cable["watts"] and f"{cable['watts']}W", cable["length"],
              "active" if cable["active"] else "passive",
