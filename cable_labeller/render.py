@@ -62,11 +62,15 @@ def qr_image(text):
 
 
 def panel(number, title, subtitle, caps=True):
-    """QR code followed by two lines of text."""
+    """QR code followed by two lines of text. `subtitle` is a string, or a list of (text, bold) pieces."""
     code = qr_image(qr_text(number, caps))
     big = ImageFont.truetype(FONT_BOLD, 28)
     small = ImageFont.truetype(FONT_PLAIN, 19)
-    text_width = int(max(big.getlength(title), small.getlength(subtitle))) + 2
+    small_bold = ImageFont.truetype(FONT_BOLD, 19)
+    pieces = [(subtitle, False)] if isinstance(subtitle, str) else list(subtitle)
+    pieces = [(text, small_bold if bold else small) for text, bold in pieces]
+    subtitle_width = sum(font.getlength(text) for text, font in pieces)
+    text_width = int(max(big.getlength(title), subtitle_width)) + 2
     width = QR_PADDING + code.width + QR_PADDING + text_width + QR_PADDING
     image = Image.new("1", (width, PRINT_HEIGHT), 1)
     image.paste(code, (QR_PADDING, (PRINT_HEIGHT - code.height) // 2))
@@ -74,7 +78,9 @@ def panel(number, title, subtitle, caps=True):
     draw.fontmode = "1"
     x = QR_PADDING + code.width + QR_PADDING
     draw.text((x, 25), title, font=big, fill=0, anchor="lm")
-    draw.text((x, 58), subtitle, font=small, fill=0, anchor="lm")
+    for text, font in pieces:
+        draw.text((x, 58), text, font=font, fill=0, anchor="lm")
+        x += font.getlength(text)
     return image
 
 

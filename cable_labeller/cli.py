@@ -51,16 +51,34 @@ def label_title(cable, args):
     return decode.title(cable)
 
 
-def subtitle(number, record):
+POOR_QUALITY = "maybe poor qual"  # printed in bold on a cable marked --suspect
+
+
+def subtitle_parts(number, record):
+    """The label's small print as (text, bold) pieces."""
     rate = decode.data_rate(record["title"])
     # A * in the title marks a figure taken from the maker's claims, not measured: say so in the small print.
     claim = "* maker's claim" if "*" in record["title"] else None
+    # A cable the owner judges to be in poor condition says so in bold. It sits in the small print, which is
+    # shorter than the title, so it costs no tape.
     # No date: it is on the page, and the label is as long as its widest line, so every character costs tape.
-    return " · ".join(part for part in (rate, claim, f"#{number}") if part)
+    items = [(rate, False), (POOR_QUALITY if record.get("suspect") else None, True), (claim, False),
+             (f"#{number}", False)]
+    items = [(text, bold) for text, bold in items if text]
+    pieces = []
+    for index, (text, bold) in enumerate(items):
+        if index:
+            pieces.append((" · ", False))
+        pieces.append((text, bold))
+    return pieces
+
+
+def subtitle(number, record):
+    return "".join(text for text, _bold in subtitle_parts(number, record))
 
 
 def write_images(number, record, style, show, caps):
-    printed = render.label(number, record["title"], subtitle(number, record), style, caps)
+    printed = render.label(number, record["title"], subtitle_parts(number, record), style, caps)
     folder = store.DATA / "previews"
     folder.mkdir(parents=True, exist_ok=True)
     name = f"{number}-{style}" + ("" if caps else "-lower")
@@ -82,7 +100,7 @@ def keep(cable, args, number=None):
     if number is not None:
         # A re-read replaces the tester data but keeps what was written or photographed by hand.
         old = store.get(number)
-        record.update({key: old[key] for key in ("info", "images") if key in old})
+        record.update({key: old[key] for key in ("info", "images", "suspect") if key in old})
     number = store.put(record, number)
     print(f"cable #{number}: {describe(cable)}")
     write_images(number, record, args.style, args.open, args.caps)
@@ -202,7 +220,7 @@ def print_queued(args, numbers):
     if not numbers:
         print("nothing is queued")
         return 0
-    faces = [render.label(n, store.get(n)["title"], subtitle(n, store.get(n)), "strip", args.caps) for n in numbers]
+    faces = [render.label(n, store.get(n)["title"], subtitle_parts(n, store.get(n)), "strip", args.caps) for n in numbers]
     jobs, group = [], []
     for number, face in zip(numbers, faces):
         length = sum(f.width for _, f in group) + render.CUT_GAP * len(group) + face.width
@@ -257,7 +275,7 @@ def cmd_print(args):
         image = Image.open(args.image).convert("1")
     elif args.number is not None:
         record = store.get(args.number)
-        image = render.label(args.number, record["title"], subtitle(args.number, record), args.style, args.caps)
+        image = render.label(args.number, record["title"], subtitle_parts(args.number, record), args.style, args.caps)
     else:
         raise ValueError("give a cable number or --image FILE")
     link = open_printer(args.bluetooth)
@@ -466,6 +484,11 @@ def cmd_add(args):
             path, _, caption = entry.partition("|")
             apply_image(number, path.strip(), caption)
 
+    if args.suspect is not None:
+        record = store.get(number)
+        record["suspect"] = args.suspect or None
+        record = {key: value for key, value in record.items() if value is not None}
+        store.put(record, number)
     record = store.get(number)
     print(f"==> Cable #{number}: {record['title']}  ({describe(record['cable'])})", flush=True)
 
@@ -569,6 +592,8 @@ def main(argv=None):
     add.add_argument("--queue", action="store_true",
                      help="queue the label instead of printing it; print several at once with print --queued")
     add.add_argument("--skip-read", type=int, metavar="N", help="use saved cable N instead of reading one")
+    add.add_argument("--suspect", action=argparse.BooleanOptionalAction, default=None,
+                     help="print 'maybe poor qual' in bold on the label (poor condition); --no-suspect clears it")
     add.add_argument("--brand", help="with --claim: the maker's name, for the title and the page")
     add.add_argument("--ends", metavar="C→C", help="with --claim: the connectors, for the title")
     add.add_argument("--claim", action="append", metavar="power|speed=VALUE",

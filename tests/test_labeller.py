@@ -170,11 +170,15 @@ class CommandTests(unittest.TestCase):
         measured = decode.title({**plain, "emarker": True, "speed": "USB 5G"})
         self.assertEqual(measured, "USB 5G · 60W max")
         # the data rate goes in the small print, and only for USB 2.0
+        plain_title = decode.title(plain)
         record = {"title": decode.title(plain), "tested": "2026-01-01"}
         self.assertEqual(cli.subtitle(2, record), "480 Mbps · #2")
         self.assertEqual(cli.subtitle(2, {"title": decode.title(full), "tested": "2026-01-01"}), "5-10 Gbps · #2")
         self.assertEqual(cli.subtitle(2, {"title": measured, "tested": "2026-01-01"}), "#2")
         self.assertEqual(cli.subtitle(9, {"title": "Lauco C→C · 100W* · 10G*"}), "* maker's claim · #9")
+        self.assertEqual(cli.subtitle(3, {"title": plain_title, "suspect": True}), "480 Mbps · maybe poor qual · #3")
+        self.assertIn(("maybe poor qual", True), cli.subtitle_parts(3, {"title": plain_title, "suspect": True}))
+        self.assertEqual(cli.subtitle(3, {"title": plain_title, "suspect": None}), "480 Mbps · #3")
 
     def test_adapter_readings_drop_the_adapters_identity(self):
         from cable_labeller import decode
