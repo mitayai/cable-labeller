@@ -376,6 +376,9 @@ class AddTests(CommandTests):
         self.assertIn('<a href="../testing/#video">How to test</a>', (built / prefix / "1" / "index.html").read_text())
         guide_page = (built / prefix / "testing" / "index.html").read_text()
         self.assertIn('href="/"', guide_page)
+        self.assertIn(site.REPO_URL, guide_page)
+        self.assertIn(site.REPO_URL, (built / prefix / "1" / "index.html").read_text())
+        self.assertIn(site.REPO_URL, (built / "index.html").read_text())
         self.assertIn(f'href="/{prefix}/testing/"', (built / "index.html").read_text())
         self.assertNotIn("{{", guide_page)  # the CSS braces were un-doubled
         for anchor in ("data-speed", "video", "thunderbolt", "charging"):

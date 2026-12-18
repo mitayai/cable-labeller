@@ -5,6 +5,8 @@ Cable pages link to a section by anchor (../testing/#video). The text is general
 by hand, not something the tester measured, and says so.
 """
 
+REPO_URL = "https://github.com/mitayai/cable-labeller"
+
 PAGE = """<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
@@ -137,10 +139,11 @@ cable. Do not try to push a no-chip cable past 3 A.</p>
 <pre>cable-label info 8 "Tested with=10 Gbit/s SSD: 5000M on lsusb"
 cable-label add --skip-read 8 --yes --no-print</pre>
 <p class="note">The first line saves the row (use your own label and result); the second republishes the
-page. Rows added this way are marked as written by hand.</p>
+page. Rows added this way are marked as written by hand. The tool is open source:
+<a href="{repo}">cable-labeller on GitHub</a>.</p>
 </html>
 """
 
 
 def page():
-    return PAGE.format()
+    return PAGE.format(repo=REPO_URL)

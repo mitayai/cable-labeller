@@ -34,9 +34,12 @@ details p {{ margin: 0 0 .9rem; font-size: .95rem; opacity: .85; }}
 <p><strong>{title}</strong></p>
 <p><small>Tap a line to see what it means.</small></p>
 {rows}
-<p><small>Values come from a tester: what the cable's chip reports, or an estimate from its wiring when it has no chip. They are not measured performance. Rows tagged <em>inferred</em> are worked out from the wiring and published USB rules, and rows under <em>Added by hand</em> were typed in by a person.</small></p>
+<p><small>Values come from a tester: what the cable's chip reports, or an estimate from its wiring when it has no chip. They are not measured performance. Rows tagged <em>inferred</em> are worked out from the wiring and published USB rules, and rows under <em>Added by hand</em> were typed in by a person. {tool}</small></p>
 </html>
 """
+
+REPO_URL = guide.REPO_URL
+TOOL_LINK = f'Made with <a href="{REPO_URL}">cable-labeller</a>, open source.'
 
 HELP = {
     "Tested": "The date this cable was read with the tester.",
@@ -127,7 +130,7 @@ li a span:last-child {{ opacity: .7; white-space: nowrap; }}
 <ul>
 {items}
 </ul>
-<p><small><a href="{guide}">How to test a cable that has no chip</a></small></p>
+<p><small><a href="{guide}">How to test a cable that has no chip</a>. {tool}</small></p>
 </html>
 """
 
@@ -138,7 +141,7 @@ def index(cables, prefix):
         f'<li><a href="{escape(prefix)}/{escape(number)}/"><span>#{escape(number)} · {escape(record["title"])}</span>'
         f'<span>{escape(record["tested"])}</span></a></li>'
         for number, record in sorted(cables.items(), key=lambda item: int(item[0])))
-    return INDEX.format(count=len(cables), items=items, guide=escape(prefix) + "/testing/")
+    return INDEX.format(count=len(cables), items=items, guide=escape(prefix) + "/testing/", tool=TOOL_LINK)
 
 
 HAND_SLOT = "@hand"  # where hand-added rows and photos go among the derived rows
@@ -299,7 +302,7 @@ def build(cables, out):
     prefix = urlsplit(render.BASE_URL).path.strip("/")
     written = []
     for number, record in sorted(cables.items(), key=lambda item: int(item[0])):
-        html = PAGE.format(number=escape(number), title=escape(record["title"]), rows=rows(record))
+        html = PAGE.format(number=escape(number), title=escape(record["title"]), rows=rows(record), tool=TOOL_LINK)
         for folder in dict.fromkeys((prefix, prefix.upper())):
             directory = out / folder / number
             directory.mkdir(parents=True, exist_ok=True)
