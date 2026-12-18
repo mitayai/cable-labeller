@@ -173,6 +173,7 @@ class CommandTests(unittest.TestCase):
         record = {"title": decode.title(plain), "tested": "2026-01-01"}
         self.assertEqual(cli.subtitle(2, record), "480 Mbps · #2")
         self.assertEqual(cli.subtitle(2, {"title": measured, "tested": "2026-01-01"}), "#2")
+        self.assertEqual(cli.subtitle(9, {"title": "Lauco C→C · 100W* · 10G*"}), "* maker's claim · #9")
 
     def test_adapter_readings_drop_the_adapters_identity(self):
         from cable_labeller import decode

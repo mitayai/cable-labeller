@@ -52,8 +52,10 @@ def label_title(cable, args):
 
 def subtitle(number, record):
     rate = decode.data_rate(record["title"])
+    # A * in the title marks a figure taken from the maker's claims, not measured: say so in the small print.
+    claim = "* maker's claim" if "*" in record["title"] else None
     # No date: it is on the page, and the label is as long as its widest line, so every character costs tape.
-    return " · ".join(part for part in (rate, f"#{number}") if part)
+    return " · ".join(part for part in (rate, claim, f"#{number}") if part)
 
 
 def write_images(number, record, style, show, caps):
