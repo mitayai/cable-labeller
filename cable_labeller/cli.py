@@ -179,7 +179,7 @@ def check_printer(bluetooth=None):
     print(f"==> Printer ready ({state['tape_mm']} mm tape)", flush=True)
 
 
-MAX_STRIP_MM = 400  # longer batches are split into several jobs
+MAX_STRIP_MM = 250  # longer batches are split into several jobs
 
 
 def use_site(name=None):
